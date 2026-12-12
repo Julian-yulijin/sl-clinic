@@ -1,0 +1,8 @@
+fastapi==0.162.5
+python-multipart==0.0.32
+uvicorn==0.54.0
+
+# API tests and local checks
+httpx2==2.14.0
+pytest==9.2.0
+ruff==0.17.7

@@ -2,6 +2,8 @@
 
 React + TypeScript 双端页面，FastAPI + MySQL 会话与任务，独立 Mock Worker。患者上传真实视频，识别文本为固定模拟用例；界面和数据库均保留 Mock 来源。
 
+[独立手语翻译服务](inference/README.md) 在 WSL2 中使用 GPU 将整段 MP4 或 WebM 翻译为中文，接口文档位于 http://127.0.0.1:8010/docs。它与下方问诊 Demo 分别启动，当前 Worker 继续使用 Mock。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.6.0、Python 3.12、uv 和已启动的 Docker Desktop。基础闭环不需要模型、GPU、FFmpeg 或 LLM 密钥。

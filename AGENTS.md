@@ -1,6 +1,6 @@
 # 手语问诊 Demo 开发约定
 
-本仓库交付患者手机采集、医生平板复核和独立 Mock Worker 的本地闭环。真实模型与校订尚未接入，所有模拟结果必须保留 source=mock。
+本仓库交付患者手机采集、医生平板复核和独立 Mock Worker 的本地闭环。真实整句翻译服务单独运行，问诊流程尚未接入真实模型与校订，所有模拟结果必须保留 source=mock。
 
 ## 项目结构
 
@@ -24,6 +24,15 @@ a313-0/
 |   |   `-- recognition/  # D：连续流切片与识别接口
 |   |-- migrations/       # C：Alembic 版本迁移
 |   `-- tests/            # C/D：真实 MySQL 测试
+|-- inference/            # 独立的 Uni-Sign 整句翻译服务
+|   |-- app.py            # FastAPI 生命周期、健康检查与视频上传
+|   |-- schemas.py        # 独立推理响应
+|   |-- video.py          # MP4/WebM 解码、抽帧、姿态提取
+|   |-- engine.py         # 权重加载、中文生成、CTC 手势词解码
+|   |-- requirements.txt  # WSL 训练环境以外的增量依赖
+|   |-- run.sh            # 安装、启动与验证入口
+|   |-- tests/            # 接口、视频与 GPU 一致性测试
+|   `-- README.md         # 运行条件、接口、换权重与实测记录
 |-- contracts/            # C：生成契约，B 消费类型
 |-- scripts/              # B/C：跨平台检查入口
 |-- docs/                 # 计划书、协作、预定义接口与 Mock 指南、任务总览与 docs/tasks/ 四人任务书、验证记录
@@ -42,6 +51,7 @@ a313-0/
 - 改患者采集读取 A 的交接约定；改公共通信层由 B 负责，A 复用，不复制请求实现。
 - 改 REST/WS、数据库或任务状态前，读取 contracts/README.md 和 docs/collaboration.md。后端 Pydantic 定义是消息类型来源，运行 pnpm contracts:generate 更新快照和 TypeScript。
 - D 的算法通过 recognition 接口交付结果。数据库与任务状态由 C 的 Store 和 Worker 维护。
+- inference/ 只处理整段视频，WSL 单进程串行使用 GPU。独立 OpenAPI 由服务提供，不覆盖问诊契约。运行时不读取训练集，模型和临时上传文件不入库。
 - UI 使用已选 Hallmark Dose 青绿会诊，思源黑体优先，普通 CSS。保留必要标签、焦点和 Mock 来源。
 - 前端检查使用 Oxlint，格式化使用 Oxfmt，完整类型检查使用 tsrs，单测 Vitest，E2E Playwright。不要另行引入 ESLint、Prettier 或 tsc 检查入口。
 - 大模型配置仅使用 LLM_API_KEY、LLM_BASE_URL；本轮 Mock 不调用外部模型。
@@ -51,6 +61,7 @@ a313-0/
 - pnpm check：格式、Oxlint、tsrs、Vitest、构建、Ruff、Pytest 与契约检查。
 - pnpm test:e2e 通过真实 API、独立 Worker 和 MySQL 验证双浏览器闭环。Playwright 直接启动 Vite，使 Web 服务在 Linux 上随测试退出。
 - pnpm dev:worker 通过 Python 模块启动，避免 Windows 锁住项目自身的可执行启动器。
+- 独立推理在 WSL 从仓库根目录运行 bash inference/run.sh install 和 bash inference/run.sh serve。单独执行 bash inference/run.sh lint、bash inference/run.sh test；RUN_GPU_TESTS=1 bash inference/run.sh test 额外核对默认权重的 12 条预测。详见 inference/README.md。
 - 用户指定内置浏览器验证时，通过该浏览器操作真实页面；Playwright 测试文件继续用于团队与 CI，分别记录验证范围。
 - 测试数据库独立于开发库，TEST_DATABASE_URL 的库名必须以 _test 结束。
 - 新增/移动文件、改变职责、命令或交付路径时，同一修改同步本文件的结构与约定。
