@@ -9,6 +9,13 @@ test('Mock 预览：风险摘要、回放切换与平板/窄屏布局', async ({
   const guide = page.getByRole('dialog', { name: '操作引导' });
   if (await guide.isVisible()) await guide.getByRole('button', { name: '跳过' }).click();
   await expect(page.getByRole('heading', { name: '风险速览' })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.locator('.review-actions')).toBeInViewport({ ratio: 1 });
+  const rows = page.locator('.clip-list .clip-row');
+  await expect(rows).toHaveCount(12);
+  expect(
+    await rows.evaluateAll((buttons) => buttons.every((b) => b.scrollHeight <= b.clientHeight + 1)),
+  ).toBe(true);
   const pendingMetric = page.locator('.triage-metric').first();
   await expect(pendingMetric).toContainText('待确认');
   await expect(pendingMetric).toContainText('6');

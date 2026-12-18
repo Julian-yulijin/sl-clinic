@@ -64,7 +64,7 @@ export function ReviewBar({
               </button>
             ))}
           </div>
-          <span>待核对 {pending} 句 · 请与患者核实过敏史、药名、时间和否定词后填写。</span>
+          <span>待核对 {pending} 句 · 请与患者核实后填写。</span>
         </>
       )}
       {error && <span role="alert">{error}</span>}
@@ -94,7 +94,10 @@ export function ServiceCheck() {
     };
   }, [count]);
   return (
-    <div className="service-check">
+    <div
+      className="service-check"
+      data-ready={!message ? 'checking' : message.startsWith('推理就绪') ? 'yes' : 'no'}
+    >
       <span aria-live="polite">{message || '正在检查推理服务…'}</span>
       <button
         disabled={!message}

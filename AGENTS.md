@@ -8,7 +8,7 @@
 a313-0/
 |-- web/
 |   |-- src/
-|   |   |-- app/          # B：路由与已选青绿主题
+|   |   |-- app/          # B：路由、青绿主题及 ClinicArt.tsx 双端插图与图标
 |   |   |-- shared/       # B：公共通信、生成类型、快照合并、Mock 数据集
 |   |   `-- features/
 |   |       |-- patient/  # A：配对、摄像头、录制生命周期

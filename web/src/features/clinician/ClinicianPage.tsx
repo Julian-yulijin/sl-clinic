@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { createSession, getHealth, getSnapshot, reviewClip } from '../../shared/api/http';
 import { connectLive, type LiveChannel } from '../../shared/api/live';
 import type { Clip, SessionCredential, Snapshot } from '../../shared/api/types';
-import { Mark } from '../../shared/icons';
+import { Brand, Icon, SignArt } from '../../app/ClinicArt';
 import { mergeClips, mergeSnapshot } from '../../shared/merge';
 import { MOCK_CREATED, MOCK_SNAPSHOT } from '../../shared/mock/fixtures';
 import { errorMessage, loadSession, saveSession } from '../../shared/session';
@@ -38,10 +38,27 @@ const reviewNames: Record<Clip['reviewStatus'], string> = {
 };
 
 const GUIDE_STEPS = [
-  '这是患者说的第 1 句，先看中间卡片。',
-  '这些标签是系统标记的重点：时间、否定、过敏、用药。',
-  '没问题点「确认无误」，会自动跳到下一句。',
+  '先选一条待确认语句。实拍语句可回放原视频。',
+  '逐项核实时间、否定词、药名和过敏史。即使没有标记也要核实。',
+  '确认后自动跳到下一条。需要重述时，请当面提醒患者重新录制。',
 ];
+
+function Steps({ step }: { step: number }) {
+  return (
+    <ol className="stages" aria-label="问诊进度">
+      {['患者配对', '逐句核对', '问诊记录'].map((title, i) => (
+        <li
+          key={title}
+          aria-current={step === i ? 'step' : undefined}
+          className={i <= step ? 'reached' : ''}
+        >
+          <b>{i < step ? <Icon name="check" /> : i + 1}</b>
+          {title}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 function Pairing({ token }: { token: string }) {
   const url = new URL('/patient', location.origin);
@@ -51,7 +68,7 @@ function Pairing({ token }: { token: string }) {
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void QRCode.toDataURL(link, { width: 208, margin: 2 })
+    void QRCode.toDataURL(link, { width: 520, margin: 4 })
       .then((data) => {
         if (active) setImage(data);
       })
@@ -64,16 +81,21 @@ function Pairing({ token }: { token: string }) {
   }, [link]);
   return (
     <section className="pairing">
-      <div>
+      <div className="qr-box">
         {image ? (
-          <img src={image} alt="患者加入本次问诊的二维码" width="208" height="208" />
+          <img src={image} alt="患者加入本次问诊的二维码" width="260" height="260" />
         ) : (
-          <p role="status">正在生成二维码</p>
+          <p role="status">{error ? '生成失败' : '正在生成二维码'}</p>
         )}
       </div>
       <div>
-        <h2>等待患者加入</h2>
-        <p>手机扫码后，点击「加入问诊」。</p>
+        <p className="eyebrow">
+          <Icon name="scan" />
+          等待患者加入
+        </p>
+        <h1>请患者用手机扫码</h1>
+        <p>用手机相机扫描二维码，在浏览器中打开。按提示登录后，点击「加入问诊」。</p>
+        <p>配对后将自动进入核对页面。请勿转发本次二维码。</p>
         <a className="text-link" href={link} target="_blank" rel="noreferrer">
           打开患者页
         </a>
@@ -129,20 +151,22 @@ function ReviewEditor({
   }
   return (
     <section className={`review${highlight ? ' guide-highlight' : ''}`}>
-      <h2>医护复核</h2>
-      <p>与患者确认后，记录核对结果。</p>
-      <label htmlFor="review-note">补充说明（可选）</label>
+      <div className="note-line">
+        <label htmlFor="review-note">补充说明（可选）</label>
+        <small>{note.length} / 2000</small>
+      </div>
       <textarea
         id="review-note"
         value={note}
         onChange={(event) => onChange(event.target.value)}
         maxLength={2000}
         disabled={clip.status !== 'completed' || saving}
-        placeholder="记录核对中发现的问题，可留空"
+        rows={2}
+        placeholder="填写患者补充的信息或核实结果"
       />
       {draft !== undefined && (
         <p className="review-hint">
-          有未保存的备注，切换语句会保留，刷新后会丢失。
+          备注待提交，刷新后会丢失。
           <button disabled={saving} onClick={() => onChange(clip.reviewNote)}>
             撤销修改
           </button>
@@ -154,18 +178,19 @@ function ReviewEditor({
           disabled={clip.status !== 'completed' || saving}
           onClick={() => void save('confirmed')}
         >
-          {saving ? '正在保存' : '确认无误，下一句'}
+          <Icon name="check" /> {saving ? '正在保存' : '确认无误，下一句'}
         </button>
         <button
           disabled={clip.status !== 'completed' || saving}
           onClick={() => void save('repeat_requested')}
         >
+          <Icon name="repeat" />
           请患者重述
         </button>
       </div>
-      <p className="review-hint">
-        确认无误：本句标记为已确认；请患者重述：标记后请当面提醒患者重新录制。
-      </p>
+      {clip.reviewStatus === 'repeat_requested' && (
+        <p className="repeat-note">已标记重述。请当面提醒患者补录，核实这句话后再确认。</p>
+      )}
       <p className="review-state" role="status">
         {clip.status === 'completed' ? reviewNames[clip.reviewStatus] : statusNames[clip.status]}
       </p>
@@ -206,25 +231,27 @@ export function ClinicianPage() {
   const [reviewing, setReviewing] = useState(false);
   const [replay, setReplay] = useState(false);
   useEffect(() => {
+    const reading = currentClip.current;
+    if (reading && reading.getBoundingClientRect().top < 0) {
+      reading.scrollIntoView({ block: 'start' });
+    }
+  }, [selectedId]);
+  useEffect(() => {
     const list = queue.current;
     const row = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!list || !row || list.scrollHeight <= list.clientHeight) return;
+    if (!list || !row) return;
     const bounds = list.getBoundingClientRect(),
       item = row.getBoundingClientRect();
+    if (item.left < bounds.left) list.scrollLeft += item.left - bounds.left;
+    else if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right;
     if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
     else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
   }, [selectedId, replay, reviewing, snapshot?.clips.length]);
   const [pipeline, setPipeline] = useState<string | null>(null);
   const [copied, setCopied] = useState('');
-  const [bannerDismissed, setBannerDismissed] = useState(
-    () => localStorage.getItem('signclinic.mock-banner') === 'dismissed',
-  );
-  const [guideStep, setGuideStep] = useState<number | null>(() =>
-    localStorage.getItem('signclinic.guide-done') === 'done' ? null : 0,
-  );
+  const [guideStep, setGuideStep] = useState<number | null>(null);
   const [toast, setToast] = useState('');
   function finishGuide() {
-    localStorage.setItem('signclinic.guide-done', 'done');
     setGuideStep(null);
   }
   useEffect(() => {
@@ -249,7 +276,6 @@ export function ClinicianPage() {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        localStorage.setItem('signclinic.guide-done', 'done');
         setGuideStep(null);
       }
     }
@@ -361,6 +387,9 @@ export function ClinicianPage() {
       };
       saveSession('clinician', next);
       setDrafts({});
+      setGuideStep(null);
+      setToast('');
+      setCopied('');
       setSnapshot(null);
       setSelectedId(null);
       setConnection('connecting');
@@ -401,7 +430,6 @@ export function ClinicianPage() {
   const confirmed = confirmable.filter((clip) => clip.reviewStatus === 'confirmed').length;
   const confirmPercent =
     confirmable.length === 0 ? 0 : Math.round((confirmed / confirmable.length) * 100);
-  const remainingMinutes = Math.max(1, Math.ceil(summary.pending / 2));
   const recording = snapshot?.streams.some((stream) => stream.state === 'recording');
   const lastStream = snapshot?.streams.at(-1);
   const selectedIndex = clips.findIndex((clip) => clip.clipId === selected?.clipId);
@@ -442,58 +470,49 @@ export function ClinicianPage() {
       ].join('\n')
     : '';
   function copyRecord() {
+    if (!navigator.clipboard) {
+      setToast('请长按或选中记录，手动复制。');
+      return;
+    }
     const text = recordText;
     void navigator.clipboard
       .writeText(text)
       .then(() => setCopied(recordText))
-      .catch(() => setError('复制失败，请手动选择文本。'));
+      .catch(() => setToast('复制失败，请手动选择文本。'));
   }
   return (
     <main className="clinician-layout">
       <header className="app-header">
-        <div className="header-brand">
-          <a className="wordmark" href="/clinician">
-            <Mark />
-            <span className="wordmark-text">
-              <strong>手语问诊</strong>
-              <small>医护复核台 · {scenario}</small>
-            </span>
-          </a>
-          {!MOCK_PREVIEW && (
-            <span className="source-tag" title="识别结果来源">
-              {sourceTag}
-            </span>
-          )}
-        </div>
+        <Brand />
         <div className="header-actions">
-          {session && (
-            <button disabled={busy} onClick={() => void create()}>
-              新建会话
+          <span className="source-tag">{MOCK_PREVIEW ? '演示数据 · 仅预览' : sourceTag}</span>
+          {pipeline === 'live' && !MOCK_PREVIEW && <ServiceCheck />}
+          {selected && !showDone && (
+            <button
+              className="help"
+              aria-label="操作引导"
+              title="操作引导"
+              aria-pressed={guideStep !== null}
+              onClick={() => setGuideStep(guideStep === null ? 0 : null)}
+            >
+              <Icon name="help" />
             </button>
+          )}
+          {session && (
+            <>
+              <button className="demo-link" onClick={() => setReplay(true)}>
+                <Icon name="play" />
+                {MOCK_PREVIEW ? '看一遍完整流程' : '演示回放'}
+              </button>
+              <button disabled={busy} onClick={() => void create()}>
+                <Icon name="plus" />
+                新建会话
+              </button>
+            </>
           )}
         </div>
       </header>
-      {pipeline === 'live' && !MOCK_PREVIEW && <ServiceCheck />}
-      {session && !MOCK_PREVIEW && <button onClick={() => setReplay(true)}>查看只读演示</button>}
-      {MOCK_PREVIEW && !bannerDismissed && (
-        <div className="mock-banner" role="note">
-          <span>演示数据 · 非真实患者 · 不会写入任何记录</span>
-          <div className="mock-banner-actions">
-            <button onClick={() => setReplay(true)}>看一遍完整流程 →</button>
-            <button
-              className="mock-banner-close"
-              aria-label="关闭演示提示"
-              onClick={() => {
-                localStorage.setItem('signclinic.mock-banner', 'dismissed');
-                setBannerDismissed(true);
-              }}
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
-      {selected && guideStep !== null && (
+      {selected && !showDone && guideStep !== null && (
         <aside className="guide" role="dialog" aria-label="操作引导">
           <p className="guide-kicker">快速上手 {guideStep + 1} / 3</p>
           <p className="guide-text">{GUIDE_STEPS[guideStep]}</p>
@@ -512,100 +531,106 @@ export function ClinicianPage() {
         </aside>
       )}
       {!session ? (
-        <section className="welcome">
-          <div className="welcome-main">
-            <p className="welcome-kicker">医护端 · 第一次使用</p>
-            <h1>两分钟核对一次手语问诊</h1>
-            <ol className="welcome-steps">
-              <li>
-                <span className="welcome-step-index">1</span>
-                <div>
-                  <strong>患者扫码，用手语说一句</strong>
-                  <p>系统把这段手语识别成中文，按句切好放在左侧。</p>
-                </div>
-              </li>
-              <li>
-                <span className="welcome-step-index">2</span>
-                <div>
-                  <strong>你逐句确认</strong>
-                  <p>否定词、时间、剂量和过敏史最容易出错，这里是人工第二道保险。</p>
-                </div>
-              </li>
-              <li>
-                <span className="welcome-step-index">3</span>
-                <div>
-                  <strong>确认完写入记录</strong>
-                  <p>全部语句确认后进入问诊记录，平均每人约 2 分钟。</p>
-                </div>
-              </li>
-            </ol>
-            <div className="welcome-actions">
-              <button onClick={() => setReplay(true)}>查看只读演示</button>
-              <button className="primary" disabled={busy} onClick={() => void create()}>
-                {busy ? '正在创建' : '创建本次问诊'}
-              </button>
-            </div>
-            {error && (
-              <p className="error" role="alert">
-                {error}
+        <div className="home">
+          <section className="welcome">
+            <div className="welcome-main">
+              <p className="eyebrow">
+                <Icon name="chat" />
+                医护端 · 手语沟通
               </p>
-            )}
-          </div>
-          <aside className="welcome-preview" aria-hidden="true">
-            <p className="welcome-preview-kicker">界面样例</p>
-            <p className="welcome-preview-phrase">以前用过该药，最近没有使用。</p>
-            <div className="welcome-preview-meta">
-              <span className="flag-chip flag-time">时间</span>
-              <span className="flag-chip flag-negation">否定</span>
+              <h1>开始手语问诊</h1>
+              <p className="lead">患者用手机录制手语，每段录完后，您可以在这里查看并核对译文。</p>
+              <div className="welcome-actions">
+                <button className="primary" disabled={busy} onClick={() => void create()}>
+                  <Icon name="plus" />
+                  {busy ? '正在创建' : '创建本次问诊'}
+                </button>
+                <button onClick={() => setReplay(true)}>
+                  <Icon name="play" />
+                  查看只读演示
+                </button>
+              </div>
+              {error && (
+                <p role="alert" className="error">
+                  {error}
+                </p>
+              )}
             </div>
-            <p className="welcome-preview-note">系统标出可能影响判断的词，由你逐句确认。</p>
-          </aside>
-        </section>
+            <SignArt />
+          </section>
+          <section className="flow">
+            <h2>问诊流程</h2>
+            <ol>
+              {(
+                [
+                  ['scan', '扫码配对', '请患者用手机扫码加入。'],
+                  ['chat', '逐句核对', '对照原视频，向患者核实译文。'],
+                  ['sheet', '整理记录', '复核后可复制或打印记录。'],
+                ] as const
+              ).map(([name, title, detail], i) => (
+                <li key={title}>
+                  <div className="symbol">
+                    <Icon name={name} />
+                  </div>
+                  <div>
+                    <h3>
+                      <span>0{i + 1}</span>
+                      {title}
+                    </h3>
+                    <p>{detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
       ) : (
         <>
-          {snapshot && (
-            <ReviewBar
-              key={session.sessionId}
-              session={session}
-              preview={MOCK_PREVIEW}
-              context={snapshot.context}
-              pending={summary.pending}
-              onSave={(context) =>
-                setSnapshot((prev) =>
-                  prev?.sessionId === session.sessionId
-                    ? mergeSnapshot(prev, { ...prev, context })
-                    : prev,
-                )
-              }
-            />
-          )}
-          {reviewing && finished && Object.keys(drafts).length === 0 && (
-            <button onClick={() => setReviewing(false)}>返回确认结果</button>
-          )}
-          <div className="patient-bar">
-            <span className="patient-main">
-              患者 · 手语沟通 · 已录 {snapshot?.streams.length ?? 0} 段
-            </span>
-            <span className="patient-meta">
-              第 {selectedIndex >= 0 ? selectedIndex + 1 : '–'} / {clips.length} 句 ·{' '}
-              {recording
-                ? '录制中'
-                : connection === 'error'
+          <Steps step={showDone ? 2 : snapshot?.paired ? 1 : 0} />
+          <div className="visit-bar">
+            {snapshot && (
+              <ReviewBar
+                key={session.sessionId}
+                session={session}
+                preview={MOCK_PREVIEW}
+                context={snapshot.context}
+                pending={summary.pending}
+                onSave={(context) =>
+                  setSnapshot((prev) =>
+                    prev?.sessionId === session.sessionId
+                      ? mergeSnapshot(prev, { ...prev, context })
+                      : prev,
+                  )
+                }
+              />
+            )}
+            {reviewing && finished && Object.keys(drafts).length === 0 && (
+              <button onClick={() => setReviewing(false)}>返回确认结果</button>
+            )}
+            <div className="patient-bar">
+              {snapshot?.paired && (
+                <span className="patient-main">
+                  已录 {snapshot.streams.filter((s) => s.state === 'completed').length} 段
+                </span>
+              )}
+              <span
+                className="patient-meta"
+                data-status={connection === 'error' ? 'error' : recording ? 'recording' : 'normal'}
+              >
+                {connection === 'error'
                   ? '连接中断'
                   : connection === 'connecting'
                     ? '连接中'
-                    : '已暂停'}
-            </span>
+                    : !snapshot?.paired
+                      ? '等待扫码'
+                      : recording
+                        ? '患者录制中'
+                        : lastStream?.state === 'interrupted'
+                          ? '录制中断'
+                          : '已配对'}
+              </span>
+            </div>
           </div>
-          {selected && !showDone && (
-            <p className="task-instruction">
-              {selected.status === 'completed'
-                ? '请对照原文向患者核实，再提交复核'
-                : selected.status === 'failed'
-                  ? '本句翻译失败，请检查原因后重试或重新录制。'
-                  : statusNames[selected.status] + '，完成后可提交复核。'}
-            </p>
-          )}
           {error && (
             <div className="connection-error" role="alert">
               <div>
@@ -621,9 +646,7 @@ export function ClinicianPage() {
           )}
           {!snapshot && !error && (
             <section className="loading" aria-label="正在读取会话" aria-busy="true">
-              <div />
-              <div />
-              <div />
+              <p>正在读取问诊记录…</p>
             </section>
           )}
           {snapshot && !snapshot.paired && session.pairToken && (
@@ -631,6 +654,9 @@ export function ClinicianPage() {
           )}
           {snapshot?.paired && !selected && (
             <section className="waiting">
+              <div className="symbol">
+                <Icon name={recording ? 'chat' : 'check'} />
+              </div>
               <h2>{recording ? '正在接收视频' : '等待患者开始录制'}</h2>
               <p>
                 {recording
@@ -643,8 +669,11 @@ export function ClinicianPage() {
           )}
           {selected && showDone && (
             <section className="done">
+              <div className="symbol">
+                <Icon name="check" />
+              </div>
               <h2>本次问诊 {confirmable.length} 句已全部确认</h2>
-              <p>以下为已核对内容，可复制或打印。</p>
+              <p>患者仍可继续补充。确认表达结束后，再复制或打印记录。</p>
               <div className="review-record">{recordText}</div>
 
               <div className="done-actions">
@@ -663,6 +692,7 @@ export function ClinicianPage() {
             <div className="workspace">
               <section className="history queue">
                 <h2>
+                  <Icon name="list" />
                   问诊记录 <span className="history-count">{clips.length}</span>
                 </h2>
                 <div
@@ -670,12 +700,12 @@ export function ClinicianPage() {
                   role="progressbar"
                   aria-label="核对进度"
                   aria-valuemin={0}
-                  aria-valuemax={confirmable.length}
+                  aria-valuemax={Math.max(confirmable.length, 1)}
                   aria-valuenow={confirmed}
                   aria-valuetext={`已确认 ${confirmed} / ${confirmable.length} 句`}
                 >
                   <span className="queue-progress-label">
-                    已确认 {confirmed}/{confirmable.length} · 约 {remainingMinutes} 分钟
+                    已确认 {confirmed} / {confirmable.length} 句
                   </span>
                   <span className="queue-progress-track">
                     <span style={{ width: `${confirmPercent}%` }} />
@@ -686,6 +716,7 @@ export function ClinicianPage() {
                     <button
                       key={clip.clipId}
                       className="clip-row"
+                      data-state={clip.status === 'completed' ? clip.reviewStatus : clip.status}
                       aria-pressed={selected.clipId === clip.clipId}
                       onClick={() => {
                         setSelectedId(clip.clipId);
@@ -712,20 +743,34 @@ export function ClinicianPage() {
                   className={`reading${guideStep === 0 ? ' guide-highlight' : ''}`}
                   aria-label="当前语句"
                 >
-                  <p className="reading-kicker">当前语句</p>
                   <figcaption className="reading-meta">
                     <span>
                       第 {selectedIndex + 1} 句 · 第 {selected.streamOrder} 段录制
                     </span>
                     <span className="reading-time" title="该句的源视频时间码">
-                      ▶ {formatTime(selected.startMs)}–{formatTime(selected.endMs)}
+                      {formatTime(selected.startMs)}–{formatTime(selected.endMs)}
                     </span>
-                    <span>
+                    <span
+                      className="read-state"
+                      data-state={
+                        selected.status === 'completed' ? selected.reviewStatus : selected.status
+                      }
+                    >
                       {selected.status === 'completed'
                         ? reviewNames[selected.reviewStatus]
                         : statusNames[selected.status]}
                     </span>
                   </figcaption>
+                  {selected.status === 'completed' && (
+                    <p className="reading-kicker">
+                      {selected.correctedText && !selected.reviewFlags.includes('correction_failed')
+                        ? '校订译文'
+                        : '识别原文'}
+                    </p>
+                  )}
+                  <h2 className="phrase" aria-live="polite">
+                    {reviewText(selected) || statusNames[selected.status]}
+                  </h2>
                   {selected.source === 'live' && (
                     <RecordingReview
                       key={selected.clipId}
@@ -740,11 +785,8 @@ export function ClinicianPage() {
                       }
                     />
                   )}
-                  <h2 className="phrase" aria-live="polite">
-                    {reviewText(selected) || statusNames[selected.status]}
-                  </h2>
                   <div className="reading-evidence">
-                    {selected.rawText && (selected.source !== 'live' || selected.correctedText) && (
+                    {selected.rawText && selected.rawText !== reviewText(selected) && (
                       <div className="raw">
                         <span>识别原文</span>
                         <p>{selected.rawText}</p>
@@ -778,8 +820,8 @@ export function ClinicianPage() {
                         selected.status === 'completed' &&
                         (selected.correctedText &&
                         !selected.reviewFlags.includes('correction_failed')
-                          ? ' · 显示校订稿，请与识别原文和视频对照。'
-                          : ' · 模型原始译文，未经自动校订。静止画面也可能产生译文，请对照原视频向患者核实。')}
+                          ? ' · 请对照原文核实。'
+                          : ' · 未经自动校订，请向患者核实。')}
                     </p>
                   </div>
                 </figure>
@@ -841,13 +883,16 @@ export function ClinicianPage() {
                 {snapshot && clips.length > 0 && (
                   <section className="triage" aria-label="风险速览摘要">
                     <div className="triage-head">
-                      <h2>风险速览</h2>
+                      <h2>
+                        <Icon name="shield" />
+                        风险速览
+                      </h2>
                     </div>
                     {hasLive &&
                     !clips.some((c) => c.source === 'live' && c.reviewFlags.length > 0) ? (
                       <p className="source-note">
                         待确认 {summary.pending}{' '}
-                        句。实拍译文尚未进行风险分析。静止画面也可能生成文字，请与患者核实手语含义，重点确认过敏、用药、时间和否定信息。
+                        句。实拍译文尚未进行风险分析。静止画面也可能生成文字。
                       </p>
                     ) : (
                       <div className="triage-metrics">
@@ -917,7 +962,7 @@ export function ClinicianPage() {
                         )}
                       </section>
                     )}
-                    {summary.allergy.length > 0 && (
+                    {snapshot.context?.scenario !== 'emergency' && summary.allergy.length > 0 && (
                       <div className="triage-list">
                         {summary.allergy.map((clip) => (
                           <button
@@ -934,44 +979,31 @@ export function ClinicianPage() {
                         ))}
                       </div>
                     )}
-                    {summary.medication.length > 0 && (
-                      <div className="triage-list">
-                        {summary.medication.map((clip) => (
-                          <button
-                            key={clip.clipId}
-                            className="triage-item"
-                            onClick={() => {
-                              setSelectedId(clip.clipId);
-                              currentClip.current?.scrollIntoView({ block: 'start' });
-                            }}
-                          >
-                            <span className="triage-flag">用药</span> 第 {clipNumber(clip)} 句：
-                            {reviewText(clip) || '待识别'}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {snapshot.context?.scenario !== 'emergency' &&
+                      summary.medication.length > 0 && (
+                        <div className="triage-list">
+                          {summary.medication.map((clip) => (
+                            <button
+                              key={clip.clipId}
+                              className="triage-item"
+                              onClick={() => {
+                                setSelectedId(clip.clipId);
+                                currentClip.current?.scrollIntoView({ block: 'start' });
+                              }}
+                            >
+                              <span className="triage-flag">用药</span> 第 {clipNumber(clip)} 句：
+                              {reviewText(clip) || '待识别'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                   </section>
                 )}
-                <section className="context-card context-session">
-                  <h2>会话信息</h2>
-                  <dl className="context-list">
-                    <div>
-                      <dt>会话</dt>
-                      <dd className="text" title={session.sessionId}>
-                        {shortSessionId(session.sessionId)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>场景</dt>
-                      <dd className="text">{scenario}</dd>
-                    </div>
-                  </dl>
-                </section>
               </aside>
             </div>
           )}
           <footer className="session-footer">
+            <span title={session.sessionId}>问诊编号 {shortSessionId(session.sessionId)}</span>
             <span>
               {lastStream?.state === 'interrupted'
                 ? '录制已中断，已入队语句继续处理'

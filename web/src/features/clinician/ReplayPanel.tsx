@@ -1,7 +1,7 @@
 import { reference, segmentAt } from './replay';
 import { useEffect, useRef, useState } from 'react';
 import { MOCK_REPLAY_CLIPS } from '../../shared/mock/fixtures';
-import { Mark } from '../../shared/icons';
+import { Brand } from '../../app/ClinicArt';
 import { flagLabel } from './summary';
 
 export function ReplayPanel({ onExit }: { onExit: () => void }) {
@@ -50,8 +50,7 @@ export function ReplayPanel({ onExit }: { onExit: () => void }) {
     <main className="clinician-layout">
       <header className="app-header">
         <button className="wordmark" onClick={onExit}>
-          <Mark />
-          手语问诊
+          <Brand />
         </button>
         <div className="header-actions">
           <span className="mock-label">演示数据</span>

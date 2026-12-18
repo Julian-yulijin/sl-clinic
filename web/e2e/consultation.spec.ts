@@ -111,3 +111,30 @@ test('快照请求首次失败后自动恢复，无需手动刷新', async ({ pa
   await expect(page.getByText(/自动重连/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: '打开患者页' })).toBeVisible();
 });
+
+test('预览不上传，关闭释放摄像头，重新预览后可直接录制', async ({ page, request }) => {
+  const created = await (await request.post('/api/sessions')).json();
+  await page.goto(`/patient#pair=${created.pairToken}`);
+  await page.getByRole('button', { name: '加入问诊', exact: true }).click();
+  const preview = page.getByRole('button', { name: '先看取景' });
+  await preview.click();
+  await expect(page.getByRole('status')).toContainText('仅预览');
+  const snapshot = await (
+    await request.get('/api/sessions/' + created.sessionId, {
+      headers: { Authorization: 'Bearer ' + created.clinicianToken },
+    })
+  ).json();
+  expect(snapshot.streams).toEqual([]);
+  const track = await page
+    .locator('video')
+    .evaluateHandle((v: HTMLVideoElement) => (v.srcObject as MediaStream).getVideoTracks()[0]!);
+  await page.getByRole('button', { name: '关闭预览' }).click();
+  expect(await track.evaluate((t) => t.readyState)).toBe('ended');
+  expect(await page.locator('video').evaluate((v: HTMLVideoElement) => v.srcObject)).toBeNull();
+  await preview.click();
+  await expect(page.getByRole('status')).toContainText('仅预览');
+  await page.getByRole('button', { name: '开始录制', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('正在录制并上传');
+  await page.getByRole('button', { name: '结束录制', exact: true }).click();
+  await expect(page.locator('.record-status')).toHaveText('已发送，等待医护核对');
+});
