@@ -97,3 +97,17 @@ test('断线后停止旧流，重新开始使用新流', async ({ page, request,
   await expect.poll(async () => (await snapshot()).streams.length).toBe(2);
   await context.clearPermissions();
 });
+
+test('快照请求首次失败后自动恢复，无需手动刷新', async ({ page }) => {
+  let count = 0;
+  await page.route(/\/api\/sessions\/[^/]+$/, (route) => {
+    if (route.request().method() === 'GET' && ++count === 1) return route.abort();
+    return route.continue();
+  });
+  await page.goto('/clinician');
+  await page.getByRole('button', { name: '创建本次问诊', exact: true }).click();
+  await expect(page.getByText(/自动重连/)).toBeVisible();
+  await expect.poll(() => count, { timeout: 12000 }).toBeGreaterThan(1);
+  await expect(page.getByText(/自动重连/)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '打开患者页' })).toBeVisible();
+});

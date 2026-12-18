@@ -1402,3 +1402,30 @@ svg {
     display: none;
   }
 }
+
+.urgent-points {
+  display: grid;
+  gap: var(--space-sm);
+  margin-block: var(--space-md);
+  padding: var(--space-sm);
+  background: var(--color-soft);
+  border-inline-start: 3px solid var(--color-accent);
+  overflow-wrap: anywhere;
+}
+.urgent-points div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.urgent-points small {
+  color: var(--color-muted);
+}
+.urgent-points [aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+.urgent-points button {
+  white-space: normal;
+  max-width: 100%;
+}

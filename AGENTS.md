@@ -12,7 +12,7 @@ a313-0/
 |   |   |-- shared/       # B：公共通信、生成类型、快照合并、Mock 数据集
 |   |   `-- features/
 |   |       |-- patient/  # A：配对、摄像头、录制生命周期
-|   |       `-- clinician/ # B：译文、二维码、医护复核，ReviewTools.tsx 处理场景、回放与重试
+|   |       `-- clinician/ # B：译文、二维码、医护复核，ReviewTools.tsx 处理场景与重试，replay.ts 校验只读演示脚本并定位视频片段
 |   |-- tests/            # A/B：Vitest
 |   `-- e2e/              # A/B/C：Playwright，whole-video.spec.ts 使用测试端点验证整段录制
 |-- backend/

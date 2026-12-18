@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MOCK_CLIPS, MOCK_REPLAY_CLIPS } from '../src/shared/mock/fixtures';
-import { flagLabel, summarizeClips } from '../src/features/clinician/summary';
+import { readReplay, segmentAt } from '../src/features/clinician/replay';
+import { flagLabel, reviewText, summarizeClips } from '../src/features/clinician/summary';
 
 describe('clinician summary', () => {
   it('maps every standard review flag to Chinese and keeps unknown flags', () => {
@@ -36,5 +37,38 @@ describe('clinician summary', () => {
   it('keeps replay clips read-only and clearly sourced', () => {
     expect(MOCK_REPLAY_CLIPS).toHaveLength(4);
     expect(MOCK_REPLAY_CLIPS.every((clip) => clip.source === 'replay')).toBe(true);
+  });
+});
+
+describe('read-only demonstration', () => {
+  it('rejects missing provenance and overlapping segments', () => {
+    const segments = [{ endMs: 100, text: '示例', flags: [] }];
+    expect(readReplay({ segments })).toBeNull();
+    expect(
+      readReplay({ source: 'demo', usage: '演示', segments: [...segments, ...segments] }),
+    ).toBeNull();
+  });
+  it('uses only reference data and switches at the media boundary', () => {
+    const value = readReplay({
+      source: 'fixture',
+      usage: '演示',
+      segments: [
+        { endMs: 100, text: '甲', flags: [] },
+        { endMs: 250, text: '乙', flags: ['time'] },
+      ],
+    });
+    if (!value) throw new Error('missing replay');
+    expect(value.clips.every((c) => c.source === 'replay' && !c.rawText)).toBe(true);
+    expect([0, 99, 100, 250].map((ms) => segmentAt(value.clips, ms))).toEqual([0, 0, 1, 1]);
+  });
+  it('never promotes failed corrections', () => {
+    expect(
+      reviewText({
+        ...MOCK_CLIPS[0],
+        reviewFlags: ['correction_failed'],
+        correctedText: 'invalid',
+      }),
+    ).toBe(MOCK_CLIPS[0].rawText);
+    expect(flagLabel('constructor')).toBe('constructor');
   });
 });
