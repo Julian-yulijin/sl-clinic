@@ -5,14 +5,18 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 const database = process.env.TEST_DATABASE_URL;
 if (!database || !new URL(database).pathname.endsWith('_test'))
   throw new Error('E2E 必须配置独立的 TEST_DATABASE_URL（库名以 _test 结束）');
+const wholeVideo = process.env.E2E_WHOLE_VIDEO === '1';
 const env = {
   DATABASE_URL: database,
-  PIPELINE_MODE: 'mock',
+  PIPELINE_MODE: wholeVideo ? 'live' : 'mock',
+  INFERENCE_BASE_URL: 'http://127.0.0.1:18010',
   MOCK_SEGMENT_SECONDS: '1',
   DATA_DIR: `${process.cwd()}/var/e2e`,
 };
 export default defineConfig({
   testDir: './web/e2e',
+  testMatch: wholeVideo ? '**/whole-video.spec.ts' : '**/*.spec.ts',
+  testIgnore: wholeVideo ? [] : ['**/whole-video.spec.ts'],
   fullyParallel: false,
   workers: 1,
   timeout: 40000,
@@ -21,6 +25,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5174',
     browserName: 'chromium',
+    channel: process.env.E2E_EDGE === '1' ? 'msedge' : undefined,
     permissions: ['camera'],
     viewport: { width: 1280, height: 900 },
     launchOptions: {
@@ -41,7 +46,7 @@ export default defineConfig({
     {
       name: 'Worker',
       command: 'uv run --project backend python -m signclinic.worker.runner',
-      wait: { stderr: /Mock worker ready/ },
+      wait: { stderr: wholeVideo ? /Live worker ready/ : /Mock worker ready/ },
       env,
       reuseExistingServer: false,
     },

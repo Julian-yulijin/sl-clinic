@@ -17,7 +17,7 @@ class ErrorResponse(Schema):
 
 class Health(Schema):
     status: Literal["ok"] = "ok"
-    pipeline: Literal["mock"] = "mock"
+    pipeline: Literal["mock", "live"]
 
 
 class SessionCreated(Schema):

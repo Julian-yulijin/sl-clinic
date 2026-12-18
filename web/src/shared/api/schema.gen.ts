@@ -184,10 +184,9 @@ export interface components {
         Health: {
             /**
              * Pipeline
-             * @default mock
-             * @constant
+             * @enum {string}
              */
-            pipeline: "mock";
+            pipeline: "mock" | "live";
             /**
              * Status
              * @default ok

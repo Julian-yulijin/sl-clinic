@@ -83,7 +83,11 @@ async def patient(ws: WebSocket, store: Store, session_id: str, settings: Settin
     output = None
     total_bytes = 0
     finished = False
-    segmenter = MockSegmenter(round(settings.mock_segment_seconds * 1000))
+    segmenter = (
+        MockSegmenter(round(settings.mock_segment_seconds * 1000))
+        if settings.pipeline_mode == "mock"
+        else None
+    )
     started_at = 0.0
     try:
         while True:
@@ -109,19 +113,28 @@ async def patient(ws: WebSocket, store: Store, session_id: str, settings: Settin
                 await anyio.to_thread.run_sync(output.write, event)
                 total_bytes += len(event)
                 elapsed = round((time.monotonic() - started_at) * 1000)
-                await anyio.to_thread.run_sync(
-                    store.enqueue, stream_id, segmenter.feed(event, elapsed)
-                )
+                if segmenter is not None:
+                    await anyio.to_thread.run_sync(
+                        store.enqueue, stream_id, segmenter.feed(event, elapsed)
+                    )
             elif isinstance(event, RecordingStop):
                 if stream_id is None or event.stream_id != stream_id:
                     raise DomainError(400, "录制流 ID 不匹配")
                 elapsed = round((time.monotonic() - started_at) * 1000)
-                await anyio.to_thread.run_sync(store.enqueue, stream_id, segmenter.finish(elapsed))
-                await anyio.to_thread.run_sync(output.close)
-                await anyio.to_thread.run_sync(
-                    store.finish_stream, stream_id, total_bytes, "completed"
-                )
-                finished = True
+                with anyio.CancelScope(shield=True):
+                    await anyio.to_thread.run_sync(output.close)
+                    if segmenter is None:
+                        await anyio.to_thread.run_sync(
+                            store.complete_recording, stream_id, total_bytes, elapsed
+                        )
+                    else:
+                        await anyio.to_thread.run_sync(
+                            store.enqueue, stream_id, segmenter.finish(elapsed)
+                        )
+                        await anyio.to_thread.run_sync(
+                            store.finish_stream, stream_id, total_bytes, "completed"
+                        )
+                    finished = True
                 await send(ws, RecordingStopped(stream_id=stream_id))
                 await ws.close(code=1000)
                 return
@@ -131,7 +144,8 @@ async def patient(ws: WebSocket, store: Store, session_id: str, settings: Settin
         if output is not None:
             output.close()
         if stream_id is not None and not finished:
-            segmenter.abort()
+            if segmenter is not None:
+                segmenter.abort()
             with anyio.CancelScope(shield=True):
                 await anyio.to_thread.run_sync(
                     store.finish_stream, stream_id, total_bytes, "interrupted"

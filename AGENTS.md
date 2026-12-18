@@ -1,6 +1,6 @@
 # 手语问诊 Demo 开发约定
 
-本仓库交付患者手机采集、医生平板复核和独立 Mock Worker 的本地闭环。真实整句翻译服务单独运行，问诊流程尚未接入真实模型与校订，所有模拟结果必须保留 source=mock。
+本仓库交付患者手机采集、医生平板复核和独立 Worker。默认 mock 保留 source=mock。live 在录制结束后通过本机 SSH 隧道上传整段视频，仅展示模型原文，尚未接入校订。
 
 ## 项目结构
 
@@ -14,16 +14,16 @@ a313-0/
 |   |       |-- patient/  # A：配对、摄像头、录制生命周期
 |   |       `-- clinician/ # B：译文、二维码、医护复核
 |   |-- tests/            # A/B：Vitest
-|   `-- e2e/              # A/B/C：Playwright
+|   `-- e2e/              # A/B/C：Playwright，whole-video.spec.ts 使用测试端点验证整段录制
 |-- backend/
 |   |-- src/signclinic/
 |   |   |-- api/          # C：REST、WS、契约导出
 |   |   |-- db/           # C：持久化、迁移
 |   |   |-- worker/       # C：领取与推进任务
 |   |   |-- correction/   # C：校订接口
-|   |   `-- recognition/  # D：连续流切片与识别接口
+|   |   `-- recognition/  # D：Mock 切片与整段识别，remote.py 调用独立推理服务
 |   |-- migrations/       # C：Alembic 版本迁移
-|   `-- tests/            # C/D：真实 MySQL 测试
+|   `-- tests/            # C/D：真实 MySQL 测试，test_translation.py 验证整段上传与失败处理
 |-- inference/            # 独立的 Uni-Sign 整句翻译服务
 |   |-- app.py            # FastAPI 生命周期、健康检查与视频上传
 |   |-- schemas.py        # 独立推理响应

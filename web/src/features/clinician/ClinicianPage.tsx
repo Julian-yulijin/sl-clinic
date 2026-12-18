@@ -187,7 +187,7 @@ function ReviewEditor({
       </div>
       <p className="review-hint">确认无误：本句标记为已确认；请患者重述：本句退回患者重新录制。</p>
       <p className="review-state" role="status">
-        {reviewNames[clip.reviewStatus]}
+        {clip.status === 'completed' ? reviewNames[clip.reviewStatus] : statusNames[clip.status]}
       </p>
       {error && (
         <p className="error" role="alert">
@@ -272,7 +272,17 @@ export function ClinicianPage() {
     function acceptSnapshot(value: Snapshot) {
       if (!active) return;
       setSnapshot((previous) => mergeSnapshot(previous, value));
-      setSelectedId((previous) => previous ?? value.clips[0]?.clipId ?? null);
+      setSelectedId((previous) => {
+        const current = value.clips.find((clip) => clip.clipId === previous);
+        const latest = value.clips.at(-1);
+        if (
+          latest?.source === 'live' &&
+          (!current || current.status === 'failed' || current.reviewStatus !== 'pending')
+        ) {
+          return latest.clipId;
+        }
+        return previous ?? value.clips[0]?.clipId ?? null;
+      });
     }
     async function open() {
       try {
@@ -386,13 +396,23 @@ export function ClinicianPage() {
         ? '/replay/csl-clinic.mp4'
         : undefined)
     : undefined;
-  const showDone = confirmable.length > 0 && summary.pending === 0;
+  const hasLive = clips.some((clip) => clip.source === 'live');
+  const showDone =
+    confirmable.length > 0 &&
+    confirmed === confirmable.length &&
+    !recording &&
+    !clips.some(
+      (clip) =>
+        clip.status === 'queued' || clip.status === 'recognizing' || clip.status === 'correcting',
+    ) &&
+    lastStream?.state !== 'interrupted' &&
+    clips.at(-1)?.status !== 'failed';
   const unprocessed = clips.length - confirmable.length;
   function clipNumber(clip: Clip): number {
     return clips.findIndex((item) => item.clipId === clip.clipId) + 1;
   }
   function copyRecord() {
-    const text = clips
+    const text = confirmable
       .map((clip, index) => `${index + 1}. ${clip.correctedText || clip.rawText || '（无文本）'}`)
       .join('\n');
     void navigator.clipboard
@@ -559,7 +579,7 @@ export function ClinicianPage() {
               <h2>{recording ? '正在接收视频' : '等待患者开始录制'}</h2>
               <p>
                 {recording
-                  ? '第一句处理完成后将在这里显示。'
+                  ? '录制结束后，请在这里核对翻译结果。'
                   : lastStream?.state === 'interrupted'
                     ? '上次录制已中断，请在手机重新开始。'
                     : '在手机点击「开始录制」。'}
@@ -570,7 +590,7 @@ export function ClinicianPage() {
             <section className="done">
               <h2>本次问诊 {confirmable.length} 句已全部确认</h2>
               <p>记录已写入本次问诊，可复制到病历或打印。</p>
-              {unprocessed > 0 && <p>另有 {unprocessed} 句尚未完成识别，未纳入本次确认。</p>}
+              {unprocessed > 0 && <p>另有 {unprocessed} 段识别失败，已从记录中排除。</p>}
               <div className="done-actions">
                 <button className="primary" onClick={copyRecord}>
                   {copied ? '已复制' : '复制记录'}
@@ -649,9 +669,11 @@ export function ClinicianPage() {
                   {videoSrc && (
                     <ClipPlayer src={videoSrc} startMs={selected.startMs} endMs={selected.endMs} />
                   )}
-                  <h2 className="phrase">{selected.correctedText || selected.rawText || '—'}</h2>
+                  <h2 className="phrase" aria-live="polite">
+                    {selected.correctedText || selected.rawText || statusNames[selected.status]}
+                  </h2>
                   <div className="reading-evidence">
-                    {selected.rawText && (
+                    {selected.rawText && selected.source !== 'live' && (
                       <div className="raw">
                         <span>识别原文</span>
                         <p>{selected.rawText}</p>
@@ -681,6 +703,9 @@ export function ClinicianPage() {
                         : selected.source === 'replay'
                           ? '演示回放'
                           : '实拍识别'}
+                      {selected.source === 'live' &&
+                        selected.status === 'completed' &&
+                        ' · 模型原始译文，未经自动校订'}
                     </p>
                   </div>
                 </figure>
@@ -725,28 +750,35 @@ export function ClinicianPage() {
                     <div className="triage-head">
                       <h2>风险速览</h2>
                     </div>
-                    <div className="triage-metrics">
-                      <span className="triage-metric">
-                        <span className="triage-label">待确认</span>
-                        <strong>{summary.pending}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">过敏</span>
-                        <strong>{summary.allergy.length}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">用药</span>
-                        <strong>{summary.medication.length}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">否定</span>
-                        <strong>{summary.negation}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">听不清</span>
-                        <strong>{summary.uncertain.length}</strong>
-                      </span>
-                    </div>
+                    {hasLive ? (
+                      <p className="source-note">
+                        待确认 {summary.pending}{' '}
+                        句。实拍译文尚未进行风险分析，请逐句核对过敏、用药、时间和否定信息。
+                      </p>
+                    ) : (
+                      <div className="triage-metrics">
+                        <span className="triage-metric">
+                          <span className="triage-label">待确认</span>
+                          <strong>{summary.pending}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">过敏</span>
+                          <strong>{summary.allergy.length}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">用药</span>
+                          <strong>{summary.medication.length}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">否定</span>
+                          <strong>{summary.negation}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">听不清</span>
+                          <strong>{summary.uncertain.length}</strong>
+                        </span>
+                      </div>
+                    )}
                     {summary.allergy.length > 0 && (
                       <div className="triage-list">
                         {summary.allergy.map((clip) => (

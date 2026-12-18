@@ -1,13 +1,12 @@
 [project]
 name = "signclinic"
 version = "0.1.0"
-description = "手语问诊 Demo API and independent mock worker"
+description = "手语问诊 Demo API and independent recognition worker"
 requires-python = ">=3.12,<3.13"
-dependencies = ["fastapi>=0.115,<1", "uvicorn[standard]>=0.32,<1", "sqlalchemy>=2.0,<2.1", "pymysql[rsa]>=1.1,<2", "pydantic-settings>=2.6,<3", "alembic>=1.14,<2"]
+dependencies = ["fastapi>=0.115,<1", "uvicorn[standard]>=0.32,<1", "sqlalchemy>=2.0,<2.1", "pymysql[rsa]>=1.1,<2", "pydantic-settings>=2.6,<3", "alembic>=1.14,<2", "httpx2>=2.17.0,<3"]
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.17.0",
     "pytest>=8,<10",
     "ruff>=0.9,<1",
 ]

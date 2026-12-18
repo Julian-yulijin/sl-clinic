@@ -1,6 +1,7 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -140,7 +141,11 @@ def test_worker_restart_marks_inflight_failed(store, tmp_path):
         assert store.snapshot(session.session_id).clips[0].status == "failed"
 
 
-def test_video_tail_order_live_result_and_snapshot(client, store):
+def test_video_tail_order_live_result_and_snapshot(client, store, monkeypatch):
+    # Fix only the recording clock. A slow DB write must not split the header
+    # into its own 10 ms Mock window. Keep the WebSocket polling clock real.
+    ticks = iter((0.0, 0.001, 0.015, 0.017, 0.019))
+    monkeypatch.setattr("signclinic.api.live.time", SimpleNamespace(monotonic=ticks.__next__))
     created, joined = pair(client)
     sid = created["sessionId"]
     with client.websocket_connect(f"/api/sessions/{sid}/live") as doctor:
@@ -153,7 +158,6 @@ def test_video_tail_order_live_result_and_snapshot(client, store):
             patient.send_json({"type": "recording.start", "mimeType": "video/webm;codecs=vp8"})
             stream = patient.receive_json()["streamId"]
             patient.send_bytes(b"header")
-            time.sleep(0.03)
             patient.send_bytes(b"body")
             deadline = time.monotonic() + 3
             while not store.snapshot(sid).clips and time.monotonic() < deadline:

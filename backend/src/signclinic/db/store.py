@@ -188,6 +188,29 @@ class Store:
                     )
                 )
 
+    def complete_recording(self, stream_id: str, size: int, elapsed_ms: int):
+        # A worker must never see an unfinished stream or a partial file.
+        with self.sessions.begin() as db:
+            stream = db.get(RecordingStream, stream_id, with_for_update=True)
+            if stream.state != "recording":
+                raise DomainError(409, "该录制已经结束")
+            if not size or Path(stream.storage_path).stat().st_size != size:
+                raise DomainError(400, "视频为空或不完整，请重新录制")
+            stream.state = "completed"
+            stream.bytes_received = size
+            db.add(
+                Clip(
+                    session_id=stream.session_id,
+                    stream_id=stream.id,
+                    stream_order=stream.ordinal,
+                    sequence=1,
+                    start_ms=0,
+                    end_ms=elapsed_ms,
+                    source="live",
+                    video_path=stream.storage_path,
+                )
+            )
+
     def finish_stream(self, stream_id: str, size: int, state: str):
         with self.sessions.begin() as db:
             item = db.get(RecordingStream, stream_id)

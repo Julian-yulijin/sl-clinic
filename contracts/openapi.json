@@ -234,8 +234,10 @@
         "additionalProperties": false,
         "properties": {
           "pipeline": {
-            "const": "mock",
-            "default": "mock",
+            "enum": [
+              "mock",
+              "live"
+            ],
             "title": "Pipeline",
             "type": "string"
           },
@@ -246,6 +248,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "pipeline"
+        ],
         "title": "Health",
         "type": "object"
       },

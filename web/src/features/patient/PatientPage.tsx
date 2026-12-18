@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { joinSession } from '../../shared/api/http';
+import { getHealth, joinSession } from '../../shared/api/http';
 import { connectLive } from '../../shared/api/live';
-import type { SessionCredential } from '../../shared/api/types';
+import type { Health, SessionCredential } from '../../shared/api/types';
 import { CameraIcon } from '../../shared/icons';
 import { errorMessage, loadSession, saveSession } from '../../shared/session';
 import { browserRecorder, RecordingController, type RecordingState } from './recorder';
@@ -14,7 +14,13 @@ const labels: Record<RecordingState, string> = {
   error: '录制已中断',
 };
 
-function Capture({ session }: { session: SessionCredential }) {
+function Capture({
+  session,
+  pipeline,
+}: {
+  session: SessionCredential;
+  pipeline: Health['pipeline'] | null;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const controller = useRef<RecordingController | null>(null);
   const [state, setState] = useState<RecordingState>('idle');
@@ -125,7 +131,13 @@ function Capture({ session }: { session: SessionCredential }) {
           )}
         </div>
       )}
-      <p className="source-note">Mock 演示：视频会上传，识别结果为模拟数据。</p>
+      <p className="source-note">
+        {pipeline === 'mock'
+          ? 'Mock 演示：视频会上传，识别结果为模拟数据。'
+          : pipeline === 'live'
+            ? '每次录制一句完整的手语，让双手和上半身入镜。结束后，视频会发送至推理服务器翻译。'
+            : '视频将上传到问诊系统，请先向医护确认翻译模式。'}
+      </p>
     </section>
   );
 }
@@ -137,6 +149,20 @@ export function PatientPage() {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pipeline, setPipeline] = useState<Health['pipeline'] | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getHealth()
+      .then(({ pipeline: mode }) => {
+        if (active) setPipeline(mode);
+      })
+      .catch(() => {
+        if (active) setPipeline(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session]);
   async function join() {
     setBusy(true);
     setError('');
@@ -158,10 +184,12 @@ export function PatientPage() {
         <a className="wordmark" href="/patient">
           手语问诊
         </a>
-        <span className="mock-label">Mock 演示</span>
+        <span className="mock-label">
+          {pipeline === 'mock' ? 'Mock 演示' : pipeline === 'live' ? '整句翻译' : '模式未确认'}
+        </span>
       </header>
       {session ? (
-        <Capture session={session} />
+        <Capture session={session} pipeline={pipeline} />
       ) : (
         <section className="join-screen">
           <CameraIcon />

@@ -35,7 +35,6 @@ Token = Annotated[str, Depends(credential)]
 
 def create_app(settings: Settings | None = None):
     settings = settings or Settings()
-    settings.check_pipeline()
     store = Store(settings.database_url)
 
     @asynccontextmanager
@@ -63,7 +62,7 @@ def create_app(settings: Settings | None = None):
             store.health()
         except SQLAlchemyError as error:
             raise HTTPException(503, "数据库不可用") from error
-        return Health()
+        return Health(pipeline=settings.pipeline_mode)
 
     @app.post("/api/sessions", response_model=SessionCreated, status_code=201)
     def create_session():
