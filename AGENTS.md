@@ -12,7 +12,7 @@ a313-0/
 |   |   |-- shared/       # B：公共通信、生成类型、快照合并、Mock 数据集
 |   |   `-- features/
 |   |       |-- patient/  # A：配对、摄像头、录制生命周期
-|   |       `-- clinician/ # B：译文、二维码、医护复核
+|   |       `-- clinician/ # B：译文、二维码、医护复核，ReviewTools.tsx 处理场景、回放与重试
 |   |-- tests/            # A/B：Vitest
 |   `-- e2e/              # A/B/C：Playwright，whole-video.spec.ts 使用测试端点验证整段录制
 |-- backend/
@@ -22,7 +22,7 @@ a313-0/
 |   |   |-- worker/       # C：领取与推进任务
 |   |   |-- correction/   # C：校订接口
 |   |   `-- recognition/  # D：Mock 切片与整段识别，remote.py 调用独立推理服务
-|   |-- migrations/       # C：Alembic 版本迁移
+|   |-- migrations/       # C：Alembic 版本迁移，0002 新增核对场景和推理元数据
 |   `-- tests/            # C/D：真实 MySQL 测试，test_translation.py 验证整段上传与失败处理
 |-- inference/            # 独立的 Uni-Sign 整句翻译服务
 |   |-- app.py            # FastAPI 生命周期、健康检查与视频上传
@@ -37,7 +37,7 @@ a313-0/
 |   `-- README.md         # 运行条件、接口、换权重与实测记录
 |-- contracts/            # C：生成契约，B 消费类型
 |-- scripts/              # B/C：跨平台检查入口
-|-- docs/                 # 计划书、协作、预定义接口与 Mock 指南、任务总览与 docs/tasks/ 四人任务书、验证记录
+|-- docs/                 # 计划书、协作、预定义接口与 Mock 指南、任务总览与 docs/tasks/ 四人任务书、验证记录和 clinic-rehearsal.md 彩排步骤
 |-- .agents/              # 项目级 Agent Skill（pr-rules 协作规范、hallmark 设计 Skill）
 |-- .github/              # C：CI、Issue 与 PR 模板
 |-- .gitattributes        # 统一源码行尾，保持跨平台检查一致

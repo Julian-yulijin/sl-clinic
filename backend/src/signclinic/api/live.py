@@ -44,7 +44,11 @@ async def push_results(ws: WebSocket, store: Store, session_id: str, settings: S
     last_session = None
     while True:
         snapshot = await anyio.to_thread.run_sync(store.snapshot, session_id)
-        session_state = (snapshot.paired, [(s.stream_id, s.state) for s in snapshot.streams])
+        session_state = (
+            snapshot.paired,
+            snapshot.context,
+            [(s.stream_id, s.state) for s in snapshot.streams],
+        )
         if last_session != session_state:
             await send(ws, SnapshotEvent(session=snapshot))
             last_session = session_state

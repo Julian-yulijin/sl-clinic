@@ -25,6 +25,8 @@ def process_one(
                 clip_id,
                 status="completed",
                 raw_text=recognized.raw_text,
+                model_version=recognized.model_version,
+                inference_ms=recognized.inference_ms,
                 review_flags=list(recognized.review_flags),
             )
             return True

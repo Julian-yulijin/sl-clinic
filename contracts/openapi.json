@@ -113,9 +113,38 @@
             ],
             "title": "Error"
           },
+          "inferenceMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Inferencems"
+          },
+          "modelVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Modelversion"
+          },
           "rawText": {
             "title": "Rawtext",
             "type": "string"
+          },
+          "recordingAvailable": {
+            "default": false,
+            "title": "Recordingavailable",
+            "type": "boolean"
           },
           "reviewFlags": {
             "items": {
@@ -254,6 +283,36 @@
         "title": "Health",
         "type": "object"
       },
+      "InferenceHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "modelVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modelversion"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "unavailable",
+              "mock"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "InferenceHealth",
+        "type": "object"
+      },
       "JoinRequest": {
         "additionalProperties": false,
         "properties": {
@@ -372,6 +431,56 @@
         "title": "RecordingStopped",
         "type": "object"
       },
+      "RetryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RetryRequest",
+        "type": "object"
+      },
+      "ReviewContext": {
+        "additionalProperties": false,
+        "properties": {
+          "allergyStatus": {
+            "enum": [
+              "unchecked",
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "title": "Allergystatus",
+            "type": "string"
+          },
+          "scenario": {
+            "enum": [
+              "routine",
+              "emergency"
+            ],
+            "title": "Scenario",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scenario",
+          "allergyStatus",
+          "version"
+        ],
+        "title": "ReviewContext",
+        "type": "object"
+      },
       "ReviewRequest": {
         "additionalProperties": false,
         "properties": {
@@ -482,6 +591,17 @@
             },
             "title": "Clips",
             "type": "array"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "paired": {
             "title": "Paired",
@@ -687,6 +807,24 @@
         "summary": "Health"
       }
     },
+    "/api/inference/health": {
+      "get": {
+        "operationId": "inference_health_api_inference_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InferenceHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Inference Health"
+      }
+    },
     "/api/sessions": {
       "post": {
         "operationId": "create_session_api_sessions_post",
@@ -795,6 +933,203 @@
           }
         ],
         "summary": "Snapshot"
+      }
+    },
+    "/api/sessions/{session_id}/clips/{clip_id}/retry": {
+      "post": {
+        "operationId": "retry_api_sessions__session_id__clips__clip_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "clip_id",
+            "required": true,
+            "schema": {
+              "title": "Clip Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry"
+      }
+    },
+    "/api/sessions/{session_id}/clips/{clip_id}/video": {
+      "get": {
+        "operationId": "video_api_sessions__session_id__clips__clip_id__video_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "clip_id",
+            "required": true,
+            "schema": {
+              "title": "Clip Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "video/mp4": {},
+              "video/webm": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Video"
+      }
+    },
+    "/api/sessions/{session_id}/context": {
+      "post": {
+        "operationId": "save_context_api_sessions__session_id__context_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewContext"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewContext"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Context"
       }
     }
   }

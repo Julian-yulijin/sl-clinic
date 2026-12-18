@@ -2,7 +2,7 @@ import logging
 from typing import Literal
 
 import httpx2
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from signclinic.config import Settings
 from signclinic.recognition.interfaces import RecognitionInput, RecognitionResult
@@ -16,12 +16,38 @@ class TranslationError(Exception):
 
 class ModelInfo(BaseModel):
     name: Literal["uni-sign-clinic"]
-    version: str
+    version: str = Field(min_length=1, max_length=64)
+
+
+class ModelHealth(BaseModel):
+    status: Literal["ready"]
+    model: ModelInfo
+
+
+def probe(settings: Settings) -> str | None:
+    try:
+        response = httpx2.get(
+            str(settings.inference_base_url).rstrip("/") + "/health",
+            timeout=3,
+            trust_env=False,
+            follow_redirects=False,
+        )
+        if response.status_code == 200:
+            version = ModelHealth.model_validate_json(response.content).model.version.strip()
+            return version or None
+    except (httpx2.RequestError, ValidationError):
+        pass
+    return None
+
+
+class Timing(BaseModel):
+    total: float = Field(ge=0, le=2147483647, allow_inf_nan=False)
 
 
 class Translation(BaseModel):
     text: str
     model: ModelInfo
+    timing_ms: Timing | None = None
 
 
 class RemoteRecognizer:
@@ -63,4 +89,10 @@ class RemoteRecognizer:
         if not text or not result.model.version.strip():
             raise TranslationError("未取得有效译文，请重新录制")
         logger.info("Translation completed with %s", result.model.name)
-        return RecognitionResult(label_id=result.model.name, raw_text=text, confidence=None)
+        return RecognitionResult(
+            label_id=result.model.name,
+            raw_text=text,
+            confidence=None,
+            model_version=result.model.version,
+            inference_ms=round(result.timing_ms.total) if result.timing_ms else None,
+        )

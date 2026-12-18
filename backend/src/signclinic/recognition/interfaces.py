@@ -32,6 +32,8 @@ class RecognitionResult:
     raw_text: str
     confidence: float | None
     review_flags: tuple[str, ...] = ()
+    model_version: str | None = None
+    inference_ms: int | None = None
 
 
 class Recognizer(Protocol):

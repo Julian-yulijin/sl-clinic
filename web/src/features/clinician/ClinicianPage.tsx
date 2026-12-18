@@ -7,6 +7,7 @@ import { Mark } from '../../shared/icons';
 import { mergeClips, mergeSnapshot } from '../../shared/merge';
 import { MOCK_CREATED, MOCK_SNAPSHOT } from '../../shared/mock/fixtures';
 import { errorMessage, loadSession, saveSession } from '../../shared/session';
+import { allergy, ReviewBar, RecordingReview, ServiceCheck } from './ReviewTools';
 import { ReplayPanel } from './ReplayPanel';
 import { flagLabel, summarizeClips } from './summary';
 
@@ -22,8 +23,6 @@ function formatTime(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
-
-type ClipWithVideo = Clip & { videoUrl?: string | null };
 
 function ClipPlayer({ src, startMs, endMs }: { src: string; startMs: number; endMs: number }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -223,9 +222,10 @@ export function ClinicianPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [reviewing, setReviewing] = useState(false);
   const [replay, setReplay] = useState(false);
   const [pipeline, setPipeline] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState('');
   const [bannerDismissed, setBannerDismissed] = useState(
     () => localStorage.getItem('signclinic.mock-banner') === 'dismissed',
   );
@@ -352,6 +352,7 @@ export function ClinicianPage() {
       setSnapshot(null);
       setSelectedId(null);
       setConnection('connecting');
+      setReviewing(false);
       setSession(next);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -392,14 +393,10 @@ export function ClinicianPage() {
   const recording = snapshot?.streams.some((stream) => stream.state === 'recording');
   const lastStream = snapshot?.streams.at(-1);
   const selectedIndex = clips.findIndex((clip) => clip.clipId === selected?.clipId);
-  const videoSrc = selected
-    ? (selected as ClipWithVideo).videoUrl ||
-      (MOCK_PREVIEW || selected.source === 'mock' || selected.source === 'replay'
-        ? '/replay/csl-clinic.mp4'
-        : undefined)
-    : undefined;
+  const videoSrc = selected?.source === 'replay' ? '/replay/csl-clinic.mp4' : undefined;
+  const scenario = snapshot?.context?.scenario === 'emergency' ? '急诊核对' : '普通问诊';
   const hasLive = clips.some((clip) => clip.source === 'live');
-  const showDone =
+  const finished =
     confirmable.length > 0 &&
     confirmed === confirmable.length &&
     !recording &&
@@ -409,17 +406,34 @@ export function ClinicianPage() {
     ) &&
     lastStream?.state !== 'interrupted' &&
     clips.at(-1)?.status !== 'failed';
+  const showDone = finished && !reviewing;
   const unprocessed = clips.length - confirmable.length;
   function clipNumber(clip: Clip): number {
     return clips.findIndex((item) => item.clipId === clip.clipId) + 1;
   }
+  const recordText = showDone
+    ? [
+        scenario +
+          ' · ' +
+          sourceTag +
+          ' · 药物过敏核对结果：' +
+          allergy[snapshot?.context?.allergyStatus ?? 'unchecked'],
+        ...confirmable.map(
+          (clip, index) =>
+            index +
+            1 +
+            '. ' +
+            (clip.correctedText || clip.rawText || '（无文本）') +
+            (clip.reviewNote ? '\n医护备注：' + clip.reviewNote : ''),
+        ),
+        ...(unprocessed ? ['另有 ' + unprocessed + ' 段识别失败，未纳入译文。'] : []),
+      ].join('\n')
+    : '';
   function copyRecord() {
-    const text = confirmable
-      .map((clip, index) => `${index + 1}. ${clip.correctedText || clip.rawText || '（无文本）'}`)
-      .join('\n');
+    const text = recordText;
     void navigator.clipboard
       .writeText(text)
-      .then(() => setCopied(true))
+      .then(() => setCopied(recordText))
       .catch(() => setError('复制失败，请手动选择文本。'));
   }
   return (
@@ -430,7 +444,7 @@ export function ClinicianPage() {
             <Mark />
             <span className="wordmark-text">
               <strong>手语问诊</strong>
-              <small>医护复核台 · 急诊</small>
+              <small>医护复核台 · {scenario}</small>
             </span>
           </a>
           {!MOCK_PREVIEW && (
@@ -447,6 +461,8 @@ export function ClinicianPage() {
           )}
         </div>
       </header>
+      {pipeline === 'live' && !MOCK_PREVIEW && <ServiceCheck />}
+      {session && !MOCK_PREVIEW && <button onClick={() => setReplay(true)}>查看只读演示</button>}
       {MOCK_PREVIEW && !bannerDismissed && (
         <div className="mock-banner" role="note">
           <span>演示数据 · 非真实患者 · 不会写入任何记录</span>
@@ -535,6 +551,25 @@ export function ClinicianPage() {
         </section>
       ) : (
         <>
+          {snapshot && (
+            <ReviewBar
+              key={session.sessionId}
+              session={session}
+              preview={MOCK_PREVIEW}
+              context={snapshot.context}
+              pending={summary.pending}
+              onSave={(context) =>
+                setSnapshot((prev) =>
+                  prev?.sessionId === session.sessionId
+                    ? mergeSnapshot(prev, { ...prev, context })
+                    : prev,
+                )
+              }
+            />
+          )}
+          {reviewing && finished && (
+            <button onClick={() => setReviewing(false)}>返回确认结果</button>
+          )}
           <div className="patient-bar">
             <span className="patient-main">
               患者 · 手语沟通 · 已录 {snapshot?.streams.length ?? 0} 段
@@ -591,12 +626,14 @@ export function ClinicianPage() {
           {selected && showDone && (
             <section className="done">
               <h2>本次问诊 {confirmable.length} 句已全部确认</h2>
-              <p>记录已写入本次问诊，可复制到病历或打印。</p>
-              {unprocessed > 0 && <p>另有 {unprocessed} 段识别失败，已从记录中排除。</p>}
+              <p>以下为已核对内容，可复制或打印。</p>
+              <div className="review-record">{recordText}</div>
+
               <div className="done-actions">
                 <button className="primary" onClick={copyRecord}>
-                  {copied ? '已复制' : '复制记录'}
+                  {copied === recordText ? '已复制' : '复制记录'}
                 </button>
+                <button onClick={() => setReviewing(true)}>回看已核对语句</button>
                 <button onClick={() => window.print()}>打印</button>
                 <button disabled={busy} onClick={() => void create()}>
                   开始下一位
@@ -668,6 +705,20 @@ export function ClinicianPage() {
                         : statusNames[selected.status]}
                     </span>
                   </figcaption>
+                  {selected.source === 'live' && (
+                    <RecordingReview
+                      key={selected.clipId}
+                      clip={selected}
+                      token={session.token}
+                      onRetry={(clip) =>
+                        setSnapshot((prev) =>
+                          prev?.sessionId === clip.sessionId
+                            ? { ...prev, clips: mergeClips(prev.clips, [clip]) }
+                            : prev,
+                        )
+                      }
+                    />
+                  )}
                   {videoSrc && (
                     <ClipPlayer src={videoSrc} startMs={selected.startMs} endMs={selected.endMs} />
                   )}
@@ -707,7 +758,7 @@ export function ClinicianPage() {
                           : '实拍识别'}
                       {selected.source === 'live' &&
                         selected.status === 'completed' &&
-                        ' · 模型原始译文，未经自动校订'}
+                        ' · 模型原始译文，未经自动校订。静止画面也可能产生译文，请对照原视频向患者核实。'}
                     </p>
                   </div>
                 </figure>
@@ -828,7 +879,7 @@ export function ClinicianPage() {
                     </div>
                     <div>
                       <dt>场景</dt>
-                      <dd className="text">普通问诊 / 急诊核对</dd>
+                      <dd className="text">{scenario}</dd>
                     </div>
                   </dl>
                 </section>

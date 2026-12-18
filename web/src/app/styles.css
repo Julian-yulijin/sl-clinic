@@ -1335,3 +1335,70 @@ svg {
     margin-inline: var(--space-md);
   }
 }
+
+.review-bar,
+.service-check,
+.recording-review,
+.review-bar [role='group'] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+.review-bar,
+.service-check,
+.recording-review {
+  padding: var(--space-sm) var(--space-md);
+  font-size: 0.9rem;
+  color: var(--color-muted);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-rule);
+}
+.recording-review {
+  padding-inline: 0;
+  margin-bottom: var(--space-sm);
+}
+.recording-review small {
+  flex-basis: 100%;
+}
+.review-bar [aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+.review-bar strong {
+  color: var(--color-ink);
+}
+.review-bar .allergy-positive {
+  color: var(--color-risk);
+}
+.service-check {
+  justify-content: flex-end;
+}
+.review-record {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  line-height: 1.8;
+}
+@media print {
+  .clinician-layout:has(.done) > :not(.done),
+  .done-actions {
+    display: none;
+  }
+  .clinician-layout:has(.done),
+  .done {
+    display: block;
+    overflow: visible;
+    margin: 0;
+    border: none;
+    background: white;
+    color: black;
+  }
+
+  .service-check,
+  .review-bar button,
+  .recording-review {
+    display: none;
+  }
+}

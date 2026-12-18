@@ -46,6 +46,7 @@ def translation_service():
                     {
                         "text": "仅限自动化测试",
                         "model": {"name": "uni-sign-clinic", "version": "test-only"},
+                        "timing_ms": {"total": 1234.5},
                     }
                 ).encode()
             )
@@ -113,6 +114,25 @@ def test_live_recordings(store, database_url, tmp_path, translation_service):
             assert clip.source == "live" and clip.status == "completed"
             assert clip.raw_text == "仅限自动化测试" and not clip.corrected_text
             assert clip.review_status == "pending" and not clip.review_flags
+            assert clip.model_version == "test-only" and clip.inference_ms == 1234
+            headers = {"Authorization": "Bearer " + created["clinicianToken"]}
+            patient = {"Authorization": "Bearer " + token}
+            path = f"/api/sessions/{sid}/clips/{clip.clip_id}/video"
+            assert client.get(path, headers=patient).status_code == 403
+            assert client.get(path).status_code == 401
+            other = client.post("/api/sessions").json()
+            assert (
+                client.get(
+                    path.replace(sid, other["sessionId"]),
+                    headers={"Authorization": "Bearer " + other["clinicianToken"]},
+                ).status_code
+                == 404
+            )
+            video = client.get(path, headers=headers)
+            assert video.content == b"headermiddletail" and video.headers["content-type"] == mime
+            assert "no-store" in video.headers["cache-control"]
+            tail = client.get(path, headers={**headers, "Range": "bytes=-4"})
+            assert tail.status_code == 206 and tail.content == b"tail"
             result = client.post(
                 f"/api/clips/{clip.clip_id}/review",
                 headers={"Authorization": "Bearer " + created["clinicianToken"]},
@@ -135,6 +155,14 @@ def test_live_recordings(store, database_url, tmp_path, translation_service):
         snapshot = store.snapshot(sid)
         assert all(s.state == "interrupted" for s in snapshot.streams[-2:])
         assert len(snapshot.clips) == len(uploads) == 3
+        path = f"/api/sessions/{sid}/clips/{failed.clip_id}/retry"
+        data = {"version": failed.version}
+        assert client.post(path, headers=patient, json=data).status_code == 403
+        assert client.post(path, headers=headers, json=data).json()["status"] == "queued"
+        assert client.post(path, headers=headers, json=data).status_code == 409
+        assert process_one(store, recognizer, None)
+        assert uploads[-1] == uploads[-2]
+        assert len(store.snapshot(sid).clips) == 3
         assert not store.claim()
 
 
@@ -175,3 +203,28 @@ def test_no_fallback(tmp_path, monkeypatch, failure, expected):
 def test_only_local_tunnel():
     with pytest.raises(ValidationError):
         Settings(database_url="unused", inference_base_url="http://outside.example", _env_file=None)
+
+
+def test_context(client):
+    assert client.get("/api/inference/health").json()["status"] == "mock"
+    created = client.post("/api/sessions").json()
+    url = "/api/sessions/" + created["sessionId"]
+    headers = {"Authorization": "Bearer " + created["clinicianToken"]}
+    token = client.post("/api/sessions/join", json={"pairToken": created["pairToken"]}).json()[
+        "patientToken"
+    ]
+    initial = client.get(url, headers=headers).json()["context"]
+    assert initial == {"scenario": "routine", "allergyStatus": "unchecked", "version": 0}
+    data = {**initial, "scenario": "emergency", "allergyStatus": "unknown"}
+    assert (
+        client.post(
+            url + "/context", headers={"Authorization": "Bearer " + token}, json=data
+        ).status_code
+        == 403
+    )
+    assert client.post(url + "/context", headers=headers, json=data).json() == {
+        **data,
+        "version": 1,
+    }
+    assert client.post(url + "/context", headers=headers, json=initial).status_code == 409
+    assert client.get(url, headers=headers).json()["context"] == {**data, "version": 1}

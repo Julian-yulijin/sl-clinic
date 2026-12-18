@@ -20,6 +20,9 @@ class Base(DeclarativeBase):
 class Consultation(Base):
     __tablename__ = "sessions"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    scenario: Mapped[str] = mapped_column(String(16), server_default="routine")
+    allergy_status: Mapped[str] = mapped_column(String(16), server_default="unchecked")
+    context_version: Mapped[int] = mapped_column(Integer, server_default="0")
     clinician_hash: Mapped[str] = mapped_column(String(64))
     patient_hash: Mapped[str | None] = mapped_column(String(64))
     pair_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
@@ -51,6 +54,8 @@ class Clip(Base):
     start_ms: Mapped[int] = mapped_column(Integer)
     end_ms: Mapped[int] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(String(16), default="mock")
+    model_version: Mapped[str | None] = mapped_column(String(64))
+    inference_ms: Mapped[int | None] = mapped_column(Integer)
     video_path: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)

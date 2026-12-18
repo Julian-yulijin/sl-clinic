@@ -20,6 +20,10 @@ export function mergeSnapshot(current: Snapshot | null, incoming: Snapshot): Sna
   }
   return {
     ...incoming,
+    context:
+      current.context && (!incoming.context || current.context.version > incoming.context.version)
+        ? current.context
+        : incoming.context,
     paired: current.paired || incoming.paired,
     streams: [...streams.values()].sort((a, b) => a.ordinal - b.ordinal),
     clips: mergeClips(current.clips, incoming.clips),

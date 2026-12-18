@@ -7,6 +7,15 @@ import { expect, test } from '@playwright/test';
 test('整段上传、复核、继续补充与推理失败（隔离的测试端点）', async ({ page, browser }) => {
   const uploads: Buffer[] = [];
   const endpoint = createServer((request, response) => {
+    if (request.url === '/health') {
+      response.end(
+        JSON.stringify({
+          status: 'ready',
+          model: { name: 'uni-sign-clinic', version: 'test-only' },
+        }),
+      );
+      return;
+    }
     if (request.method !== 'POST' || request.url !== '/v1/translate') {
       response.writeHead(404).end();
       return;
@@ -15,12 +24,13 @@ test('整段上传、复核、继续补充与推理失败（隔离的测试端�
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
       uploads.push(Buffer.concat(chunks));
-      if (uploads.length > 1) {
+      if (uploads.length === 2) {
         response.writeHead(422).end();
         return;
       }
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(
         JSON.stringify({
+          timing_ms: { total: 1450 },
           text: '自动化测试专用标记',
           model: { name: 'uni-sign-clinic', version: 'test-only' },
         }),
@@ -54,13 +64,30 @@ test('整段上传、复核、继续补充与推理失败（隔离的测试端�
       if (action === '开始录制') {
         await expect(page.getByRole('heading', { name: '自动化测试专用标记' })).toBeVisible();
         await expect(page.getByText(/实拍译文尚未进行风险分析/)).toBeVisible();
+        await expect(page.getByText('推理就绪 · test-only')).toBeVisible();
+        await page.getByRole('button', { name: '急诊核对', exact: true }).click();
+        await page.getByRole('button', { name: '不清楚', exact: true }).click();
+        await expect(page.getByText('药物过敏 · 不清楚')).toBeVisible();
+        await page.reload();
+        await expect(page.getByText('药物过敏 · 不清楚')).toBeVisible();
+        await expect(page.getByText(/服务端处理 1.45 秒/)).toBeVisible();
+        await page.getByRole('button', { name: '回放原视频' }).click();
+        await expect(page.locator('video')).toHaveAttribute('src', /^blob:/);
+        await expect
+          .poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.videoWidth))
+          .toBeGreaterThan(0);
         expect(uploads).toHaveLength(1);
         expect(uploads[0].includes('name="file"')).toBe(true);
         expect(
           uploads[0].includes(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) || uploads[0].includes('ftyp'),
         ).toBe(true);
+        await page.locator('#review-note').fill('已向测试人员核对');
         await page.getByRole('button', { name: '确认无误，下一句', exact: true }).click();
         await expect(page.getByText(/1 句已全部确认/)).toBeVisible();
+        await expect(page.locator('.review-record')).toContainText('医护备注：已向测试人员核对');
+        await page.getByRole('button', { name: '回看已核对语句' }).click();
+        await expect(page.getByRole('button', { name: '回放原视频' })).toBeVisible();
+        await page.getByRole('button', { name: '返回确认结果' }).click();
       }
     }
     await expect(page.getByRole('alert')).toContainText('视频无法识别');
@@ -69,6 +96,10 @@ test('整段上传、复核、继续补充与推理失败（隔离的测试端�
     ).toBeDisabled();
     await expect(page.locator('.clip-row')).toHaveCount(2);
     expect(uploads).toHaveLength(2);
+    await page.getByRole('button', { name: '重新翻译原视频' }).click();
+    await expect(page.getByRole('heading', { name: '自动化测试专用标记' })).toBeVisible();
+    await expect(page.locator('.clip-row')).toHaveCount(2);
+    expect(uploads).toHaveLength(3);
     await patient.close();
   } finally {
     endpoint.close();
