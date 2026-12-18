@@ -134,6 +134,17 @@ def test_worker_failures_and_correction_fallback(store, tmp_path):
     assert set(result.review_flags) == {"negation", "correction_failed"}
 
 
+def test_switching_modes_does_not_consume_or_fail_other_jobs(store, tmp_path):
+    session, _ = enqueue(store, tmp_path)
+    assert not process_one(store, MockRecognizer(), None, source="live")
+    assert store.snapshot(session.session_id).clips[0].status == "queued"
+    assert store.claim("mock")
+    with store.worker_lock("live"):
+        assert store.snapshot(session.session_id).clips[0].status == "recognizing"
+    with store.worker_lock("mock"):
+        assert store.snapshot(session.session_id).clips[0].status == "failed"
+
+
 def test_worker_restart_marks_inflight_failed(store, tmp_path):
     session, _ = enqueue(store, tmp_path)
     store.claim()

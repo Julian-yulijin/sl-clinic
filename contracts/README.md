@@ -34,7 +34,7 @@ POST /api/sessions 返回 sessionId、pairToken 和 clinicianToken。配对令�
 
 GET /api/health 的 pipeline 返回 mock 或 live，表示 API 配置，不保证模型在线。live 在关闭完整视频文件后以单个事务完成录制并创建唯一任务，中断或空录制不入队。live 走 queued → recognizing → completed，rawText 保存原始译文，correctedText 留空。mock 走 queued → recognizing → correcting → completed。识别故障变为 failed。校订失败时保留 rawText 作为 correctedText，添加 correction_failed 核对项。复核状态独立为 pending / confirmed / repeat_requested，仅 completed 片段可以提交复核。
 
-Worker 使用 MySQL 事务和 FOR UPDATE SKIP LOCKED 领取任务；部署约定为一个 API 进程和一个 Worker。Worker 持有数据库命名锁，重启后将上次中断的 recognizing/correcting 任务标为 failed，queued 任务继续处理。API 使用短连接事务读取变化，数据库 Session 不跨线程共享。
+Worker 使用 MySQL 事务和 FOR UPDATE SKIP LOCKED 领取任务；部署约定为一个 API 进程和一个 Worker。Worker 持有数据库命名锁，只领取 source 与进程模式一致的任务。重启时仅将本模式中断的 recognizing/correcting 任务标为 failed，其他模式的任务保留到下次切回。API 使用短连接事务读取变化，数据库 Session 不跨线程共享。
 
 ## D 的接入接口
 

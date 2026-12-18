@@ -2,7 +2,28 @@
 
 一条完整视频对应一句话。服务在 WSL2 的 NVIDIA GPU 上提取 133 个全身关键点，返回中文译文、CTC 预测手势词和分阶段耗时。问诊 API、MySQL、Worker 和外部 LLM 均无需启动。
 
-## 启动
+## 完整 Stage 3 权重
+
+[项目归档](https://gitcode.com/rrrrryw/ruanchuang1)中的 `weights/csl_clinic_stage3_best.pth` 是姿态版整模。先核对 SHA-256 为 `f4c5dd31ac1d1831fe42267211420e169fbacdd37f4b8a6066048d8b3a7d4674`。这种格式已经包含 mT5 参数，无需另一个 CSL-Daily 检查点或训练仓库。没有 CTC 分类头，接口的 `gloss` 返回空列表。不要用手势词是否为空判断翻译质量。
+
+使用 [Uni-Sign eed438b](https://github.com/ZechengLi19/Uni-Sign/tree/eed438bcb49e30405cd6ccdfcccca330c134e830) 的 models.py、config.py、deformable_attention_2d.py 和 stgcn_layers。将 [google/mt5-base](https://huggingface.co/google/mt5-base/tree/main) 的 config.json、spiece.model、tokenizer_config.json、special_tokens_map.json 放入 Uni-Sign/pretrained_weight/mt5-base。首次运行时 RTMLib 需要下载 lightweight 模式的检测和姿态 ONNX 文件，可提前缓存至 Uni-Sign/pretrained_weight/rtmlib/hub/checkpoints。
+
+在 Linux 上准备独立的 Python 3.12 虚拟环境，在问诊仓库根目录执行以下命令。按机器实际路径设置变量，模型及环境放在仓库外。
+
+```bash
+export CLINIC_ROOT="$HOME/sl-clinic-workspace/stage3-52c68d6"
+export UNI_SIGN_ROOT="$CLINIC_ROOT/Uni-Sign"
+export MODEL_CHECKPOINT="$CLINIC_ROOT/weights/csl_clinic_stage3_best.pth"
+export INFERENCE_PROFILE=stage3
+uv venv --python 3.12 "$CLINIC_ROOT/.venv"
+bash inference/run.sh install stage3
+RUN_STAGE3_TESTS=1 bash inference/run.sh test -q
+bash inference/run.sh serve
+```
+
+`INFERENCE_PROFILE=stage3` 隔离旧版 Python 3.10 的扩展依赖，权重结构由加载器严格检查。仅支持姿态版，采样上限为 256 帧。测试使用合成关键点检查生成通路，不评价语义准确度。实际使用前请在授权手语样例上另行复核。
+
+## LoRA 权重启动
 
 在 Debian WSL 的仓库根目录运行。使用现有的 Python 3.10.21 训练环境和 CUDA，首次安装会把服务依赖写入 `~/.local/share/signclinic/inference-py310`，训练虚拟环境保持原样。
 
@@ -50,7 +71,7 @@ curl -fsS -F "file=@$HOME/models/Uni-Sign/deployment/samples/S000362_P0004_T00.m
 
 空文件、无法解码、容器声明长度超过文件大小或无有效人体姿态时返回 HTTP 422，原因见 `detail`。浏览器生成的 [WebM Segment](https://www.rfc-editor.org/rfc/rfc9559.html#section-5.1) 可标记为[长度未知](https://www.rfc-editor.org/rfc/rfc8794.html#section-6.2)，这类录制仅凭文件头无法判定尾块是否丢失，调用方应在录制结束并收齐尾块后上传。模型加载失败会阻止启动。服务只监听本机回环地址。
 
-## 替换权重
+## 替换 LoRA 权重
 
 停止服务，指定新检查点并重新启动。通过 `/health` 的 `model.version` 核对检查点 SHA-256 前 12 位。
 

@@ -185,7 +185,9 @@ function ReviewEditor({
           请患者重述
         </button>
       </div>
-      <p className="review-hint">确认无误：本句标记为已确认；请患者重述：本句退回患者重新录制。</p>
+      <p className="review-hint">
+        确认无误：本句标记为已确认；请患者重述：标记后请当面提醒患者重新录制。
+      </p>
       <p className="review-state" role="status">
         {clip.status === 'completed' ? reviewNames[clip.reviewStatus] : statusNames[clip.status]}
       </p>
@@ -739,7 +741,7 @@ export function ClinicianPage() {
                       );
                       if (next) setSelectedId(next.clipId);
                     } else {
-                      setToast(`第 ${savedIndex + 1} 句已退回患者重录`);
+                      setToast(`第 ${savedIndex + 1} 句已标记，请提醒患者重新录制`);
                     }
                   }}
                 />
@@ -753,7 +755,7 @@ export function ClinicianPage() {
                     {hasLive ? (
                       <p className="source-note">
                         待确认 {summary.pending}{' '}
-                        句。实拍译文尚未进行风险分析，请逐句核对过敏、用药、时间和否定信息。
+                        句。实拍译文尚未进行风险分析。静止画面也可能生成文字，请与患者核实手语含义，重点确认过敏、用药、时间和否定信息。
                       </p>
                     ) : (
                       <div className="triage-metrics">

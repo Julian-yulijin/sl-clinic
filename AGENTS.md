@@ -28,7 +28,9 @@ a313-0/
 |   |-- app.py            # FastAPI 生命周期、健康检查与视频上传
 |   |-- schemas.py        # 独立推理响应
 |   |-- video.py          # MP4/WebM 解码、抽帧、姿态提取
-|   |-- engine.py         # 权重加载、中文生成、CTC 手势词解码
+|   |-- engine.py         # 自动选择整模或 LoRA，后者提供 CTC 手势词解码
+|   |-- stage3.py         # 官方姿态版整模的关键点归一化和严格加载
+|   |-- requirements-stage3.txt # Linux 独立整模环境
 |   |-- requirements.txt  # WSL 训练环境以外的增量依赖
 |   |-- run.sh            # 安装、启动与验证入口
 |   |-- tests/            # 接口、视频与 GPU 一致性测试
@@ -51,7 +53,7 @@ a313-0/
 - 改患者采集读取 A 的交接约定；改公共通信层由 B 负责，A 复用，不复制请求实现。
 - 改 REST/WS、数据库或任务状态前，读取 contracts/README.md 和 docs/collaboration.md。后端 Pydantic 定义是消息类型来源，运行 pnpm contracts:generate 更新快照和 TypeScript。
 - D 的算法通过 recognition 接口交付结果。数据库与任务状态由 C 的 Store 和 Worker 维护。
-- inference/ 只处理整段视频，WSL 单进程串行使用 GPU。独立 OpenAPI 由服务提供，不覆盖问诊契约。运行时不读取训练集，模型和临时上传文件不入库。
+- inference/ 只处理整段视频，Linux 或 WSL 单进程串行使用 GPU。独立 OpenAPI 由服务提供，不覆盖问诊契约。运行时不读取训练集，模型和临时上传文件不入库。
 - UI 使用已选 Hallmark Dose 青绿会诊，思源黑体优先，普通 CSS。保留必要标签、焦点和 Mock 来源。
 - 前端检查使用 Oxlint，格式化使用 Oxfmt，完整类型检查使用 tsrs，单测 Vitest，E2E Playwright。不要另行引入 ESLint、Prettier 或 tsc 检查入口。
 - 大模型配置仅使用 LLM_API_KEY、LLM_BASE_URL；本轮 Mock 不调用外部模型。

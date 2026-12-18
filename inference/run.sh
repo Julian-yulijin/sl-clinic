@@ -12,17 +12,23 @@ if [[ "$MODEL_CHECKPOINT" != /* ]]; then
 fi
 
 if [[ "${1:-}" == install ]]; then
+    if [[ "${2:-}" == stage3 ]]; then
+        exec uv pip install --python "$python" -r "$here/requirements-stage3.txt"
+    fi
     exec uv pip install --python "$python" --target "$extras" -r "$here/requirements.txt"
 fi
 
 # Uni-Sign resolves mT5 and the base weights relative to its working directory.
 cd -- "$unisign"
-export PYTHONPATH="$here/..:$CLINIC_ROOT:$PWD:$extras"
+export PYTHONPATH="$here/..:$CLINIC_ROOT:$PWD"
+if [[ "${INFERENCE_PROFILE:-}" != stage3 ]]; then
+    export PYTHONPATH="$PYTHONPATH:$extras"
+fi
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 DS_ACCELERATOR=cpu
 export TOKENIZERS_PARALLELISM=false PYTHONDONTWRITEBYTECODE=1
 export TORCH_HOME="$PWD/pretrained_weight/rtmlib"
 export OPENCV_FFMPEG_CAPTURE_OPTIONS='protocol_whitelist;file|format_whitelist;mov,matroska,webm'
-cuda_libs=("$CLINIC_ROOT"/.venv/lib/python3.10/site-packages/nvidia/*/lib)
+cuda_libs=("$CLINIC_ROOT"/.venv/lib/python3.*/site-packages/nvidia/*/lib)
 export LD_LIBRARY_PATH="$(IFS=:; printf '%s' "${cuda_libs[*]}")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 case "${1:-serve}" in

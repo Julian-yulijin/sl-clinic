@@ -234,14 +234,13 @@ class Store:
             db.flush()
             return clip_view(item)
 
-    def claim(self):
+    def claim(self, source: str | None = None):
         with self.sessions.begin() as db:
+            queued = select(Clip).where(Clip.status == "queued")
+            if source is not None:
+                queued = queued.where(Clip.source == source)
             item = db.scalar(
-                select(Clip)
-                .where(Clip.status == "queued")
-                .order_by(Clip.created_at, Clip.id)
-                .limit(1)
-                .with_for_update(skip_locked=True)
+                queued.order_by(Clip.created_at, Clip.id).limit(1).with_for_update(skip_locked=True)
             )
             if item is None:
                 return None
@@ -262,18 +261,17 @@ class Store:
             item.version += 1
 
     @contextmanager
-    def worker_lock(self):
+    def worker_lock(self, source: str | None = None):
         with self.engine.connect() as conn:
             locked = conn.scalar(text("SELECT GET_LOCK('signclinic_worker', 0)"))
             if locked != 1:
                 raise RuntimeError("Another worker is already running for this MySQL instance")
             try:
                 with self.sessions.begin() as db:
-                    items = db.scalars(
-                        select(Clip)
-                        .where(Clip.status.in_(["recognizing", "correcting"]))
-                        .with_for_update()
-                    ).all()
+                    inflight = select(Clip).where(Clip.status.in_(["recognizing", "correcting"]))
+                    if source is not None:
+                        inflight = inflight.where(Clip.source == source)
+                    items = db.scalars(inflight.with_for_update()).all()
                     for item in items:
                         item.status = "failed"
                         item.error = "Worker 上次运行中断，请重新录制"

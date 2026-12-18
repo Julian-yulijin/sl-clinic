@@ -11,8 +11,10 @@ from signclinic.recognition.remote import RemoteRecognizer, TranslationError
 logger = logging.getLogger(__name__)
 
 
-def process_one(store: Store, recognizer: Recognizer, corrector: Corrector | None):
-    job = store.claim()
+def process_one(
+    store: Store, recognizer: Recognizer, corrector: Corrector | None, *, source: str | None = None
+):
+    job = store.claim(source)
     if job is None:
         return False
     clip_id, sample = job
@@ -58,13 +60,13 @@ def main():
     corrector = None if live else MockCorrector()
     store = Store(settings.database_url)
     try:
-        with store.worker_lock():
+        with store.worker_lock(settings.pipeline_mode):
             if live:
                 logger.info("Live worker ready for whole recordings")
             else:
                 logger.info("Mock worker ready; no external model is called")
             while True:
-                if not process_one(store, recognizer, corrector):
+                if not process_one(store, recognizer, corrector, source=settings.pipeline_mode):
                     time.sleep(settings.poll_seconds)
     except KeyboardInterrupt:
         logger.info("Worker stopped")

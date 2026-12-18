@@ -3,13 +3,9 @@ from pathlib import Path
 from time import perf_counter
 
 import torch
-from datasets import load_part_kp
-from models import Uni_Sign
-from mt5_lora import LORA_CONFIG, install_lora
 from rtmlib import Wholebody
 from torch import nn
 from torch.nn import functional as F
-from train import BASE_WEIGHTS, MODEL_OPTIONS, forward, pose_state
 
 from .schemas import ModelInfo, Timing, Translation, VideoInfo
 from .video import extract_poses
@@ -24,14 +20,35 @@ class InferenceEngine:
             stream.seek(0)
             state = torch.load(stream, map_location="cpu", weights_only=True)
 
+        self.model_info = ModelInfo(version=digest.hexdigest()[:12])
+        self.full = "model" in state and "mt5_lora" not in state
+        if self.full:
+            from .stage3 import load_full_model
+
+            self.max_frames = 256
+            self.model = load_full_model(state["model"], "cuda:0")
+        else:
+            self._load_adapter(state)
+
+        self.device = f"cuda:0 ({torch.cuda.get_device_name(0)})"
+        self.estimator = Wholebody(
+            to_openpose=False, mode="lightweight", backend="onnxruntime", device="cuda"
+        )
+        for component in (self.estimator.det_model, self.estimator.pose_model):
+            if component.session.get_providers()[0] != "CUDAExecutionProvider":
+                raise RuntimeError("Wholebody requires the ONNX Runtime CUDA provider")
+
+    def _load_adapter(self, state: dict) -> None:
+        from models import Uni_Sign
+        from mt5_lora import LORA_CONFIG, install_lora
+        from train import BASE_WEIGHTS, MODEL_OPTIONS, pose_state
+
         config = state["config"]
         if config.get("gloss_prompt"):
             raise ValueError("This service requires a checkpoint without gloss prompts")
         if any(config["mt5_lora"][key] != LORA_CONFIG[key] for key in ("rank", "alpha", "targets")):
             raise ValueError("Incompatible mT5 LoRA configuration")
-        self.model_info = ModelInfo(version=digest.hexdigest()[:12])
         self.max_frames = config["max_frames"]
-        self.device = f"cuda:0 ({torch.cuda.get_device_name(0)})"
 
         model = Uni_Sign(MODEL_OPTIONS)
         base = torch.load(BASE_WEIGHTS, map_location="cpu", weights_only=True)
@@ -53,15 +70,16 @@ class InferenceEngine:
         self.head.load_state_dict(state["gloss_ctc"]["head"], strict=True)
         self.head.cuda().eval()
 
-        self.estimator = Wholebody(
-            to_openpose=False, mode="lightweight", backend="onnxruntime", device="cuda"
-        )
-        for component in (self.estimator.det_model, self.estimator.pose_model):
-            if component.session.get_providers()[0] != "CUDAExecutionProvider":
-                raise RuntimeError("Wholebody requires the ONNX Runtime CUDA provider")
-
     @torch.inference_mode()
     def translate_pose(self, pose: dict) -> tuple[str, list[str]]:
+        if self.full:
+            from .stage3 import translate_full
+
+            return translate_full(self.model, pose)
+
+        from datasets import load_part_kp
+        from train import forward
+
         frames = len(pose["keypoints"])
         parts = load_part_kp(pose["keypoints"], pose["scores"], force_ok=True)
         source = {name: part.unsqueeze(0) for name, part in parts.items()}
