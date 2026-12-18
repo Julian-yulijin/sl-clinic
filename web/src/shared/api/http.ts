@@ -10,11 +10,15 @@ import type {
   Snapshot,
 } from './types';
 
+// The private proxy authenticates the team using HTTP Basic on Authorization.
+const sessionHeader =
+  import.meta.env.VITE_CLINIC_PRIVATE === '1' ? 'X-Clinic-Token' : 'Authorization';
+
 async function request<T>(path: string, token?: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(token ? { [sessionHeader]: `Bearer ${token}` } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -64,7 +68,7 @@ export async function getRecording(
     signal,
     cache: 'no-store',
     redirect: 'error',
-    headers: { Authorization: 'Bearer ' + token },
+    headers: { [sessionHeader]: 'Bearer ' + token },
   });
   if (!response.ok || !response.headers.get('content-type')?.startsWith('video/'))
     throw new Error('无法读取原视频，请检查会话与录制文件');
