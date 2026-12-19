@@ -33,6 +33,7 @@ export LD_LIBRARY_PATH="$(IFS=:; printf '%s' "${cuda_libs[*]}")${LD_LIBRARY_PATH
 
 case "${1:-serve}" in
     serve) exec "$python" -m uvicorn inference.app:app --host 127.0.0.1 --port 8010 --workers 1 ;;
+    serve-container) exec "$python" -m uvicorn inference.app:app --host 0.0.0.0 --port 8010 --workers 1 ;;
     test) shift; exec "$python" -m pytest -p no:cacheprovider "$here/tests" "$@" ;;
     lint)
         cd -- "$here/.."

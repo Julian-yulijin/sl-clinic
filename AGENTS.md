@@ -32,6 +32,8 @@ a313-0/
 |   |-- stage3.py         # 官方姿态版整模的关键点归一化和严格加载
 |   |-- requirements-stage3.txt # Linux 独立整模环境
 |   |-- requirements.txt  # WSL 训练环境以外的增量依赖
+|   |-- Dockerfile        # Stage 3 开发镜像，构建上下文限定 inference/
+|   |-- deploy/           # dev.py 本地构建推送 ACR，remote.py 通过 SSH 管理 Rootless 开发容器
 |   |-- run.sh            # 安装、启动与验证入口
 |   |-- tests/            # 接口、视频与 GPU 一致性测试
 |   `-- README.md         # 运行条件、接口、换权重与实测记录

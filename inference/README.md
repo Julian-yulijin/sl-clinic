@@ -2,6 +2,8 @@
 
 一条完整视频对应一句话。服务在 WSL2 的 NVIDIA GPU 上提取 133 个全身关键点，返回中文译文、CTC 预测手势词和分阶段耗时。问诊 API、MySQL、Worker 和外部 LLM 均无需启动。
 
+开发版使用 [ACR 一键部署](deploy/README.md)。首次准备后，在仓库根目录运行 `python inference/deploy/dev.py`。
+
 ## 完整 Stage 3 权重
 
 [项目归档](https://gitcode.com/rrrrryw/ruanchuang1)中的 `weights/csl_clinic_stage3_best.pth` 是姿态版整模。先核对 SHA-256 为 `f4c5dd31ac1d1831fe42267211420e169fbacdd37f4b8a6066048d8b3a7d4674`。这种格式已经包含 mT5 参数，无需另一个 CSL-Daily 检查点或训练仓库。没有 CTC 分类头，接口的 `gloss` 返回空列表。不要用手势词是否为空判断翻译质量。
