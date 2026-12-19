@@ -1,6 +1,8 @@
 # 手语问诊 Demo
 
-React + TypeScript 双端页面，FastAPI + MySQL 会话与任务，独立 Mock Worker。患者上传真实视频，识别文本为固定模拟用例；界面和数据库均保留 Mock 来源。
+React + TypeScript 双端页面，FastAPI + MySQL 会话与任务，独立 Worker。默认 mock 生成固定模拟结果，live 在停止录制后提交整段视频。
+
+[独立手语翻译服务](inference/README.md) 在 Linux 或 WSL2 中使用 GPU 将整段 MP4 或 WebM 翻译为中文，接口文档位于 http://127.0.0.1:8010/docs。它与问诊服务分别启动，接入步骤见下方整段翻译联调和[演示彩排](docs/clinic-rehearsal.md)。
 
 ## 本地启动
 
@@ -89,3 +91,13 @@ adb reverse tcp:5173 tcp:5173
 - [原始计划书](docs/source-plan.md)：保留原报告（`手语医疗问诊Demo-技术栈与分工报告.md` 全文副本）；前端选型以本 README 和锁文件为准。
 
 本轮没有实现 FFmpeg 真切片、RTMPose/GRU、真实 LLM 校订、CSL-Clinic 回放或云端部署。后续接入必须继续区分 source=live/mock/replay。
+
+## 整段翻译联调
+
+默认使用 mock。启用 live 前按 [推理说明](inference/README.md) 在 GPU 服务器启动服务，使用 SSH 将本地 127.0.0.1:8010 转发至服务器的 127.0.0.1:8010。先通过本机 GET /health 核对模型版本，再用获准使用的测试视频验证 POST /v1/translate。仅使用授权录样，原始文件会保存在本地 var/recordings。
+
+在根目录 .env 设置 PIPELINE_MODE=live，重启 API 和唯一的 Worker。INFERENCE_BASE_URL 默认是 http://127.0.0.1:8010，仅接受回环地址。INFERENCE_TIMEOUT_SECONDS 默认 60 秒，限制各阶段网络等待。前端使用 /clinician。问诊 /api/health 显示配置模式，医护端通过 /api/inference/health 单独检测推理服务，显示就绪也需做整段验证。
+
+每次录制一句。停止并收齐尾块后，Worker 用 multipart 字段 file 上传完整 WebM 或 MP4。核对医护端收到的模型原文，继续补充第二句，确认两条任务分别可复核。中断不提交，推理失败显示错误，不回退为模拟译文。切回 mock 前等任务处理完毕并同时重启两个进程。测试使用独立数据库，运行 E2E 前先停同一 MySQL 实例的开发 Worker。
+
+在 PowerShell 中运行 `$env:E2E_WHOLE_VIDEO='1'` 后执行 `pnpm test:e2e`，使用独立测试库、浏览器模拟摄像头和本机 18010 测试端点验证整段上传、复核和异常。测试译文是固定标记，不代表模型输出。完成后执行 `Remove-Item Env:E2E_WHOLE_VIDEO` 恢复默认 Mock 套件。可选 `$env:E2E_EDGE='1'` 使用已安装的 Edge。

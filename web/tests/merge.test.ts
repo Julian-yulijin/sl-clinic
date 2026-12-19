@@ -11,6 +11,9 @@ const clip: Clip = {
   startMs: 0,
   endMs: 3000,
   source: 'mock',
+  modelVersion: null,
+  inferenceMs: null,
+  recordingAvailable: false,
   status: 'completed',
   version: 4,
   rawText: '没有药物过敏',
@@ -34,12 +37,14 @@ describe('snapshot recovery', () => {
     const full: Snapshot = {
       sessionId: 's',
       paired: true,
+      context: { scenario: 'emergency', allergyStatus: 'unknown', version: 1 },
       clips: [clip],
       streams: [{ streamId: 'r', ordinal: 1, state: 'completed', bytesReceived: 300 }],
     };
     const stale: Snapshot = {
       ...full,
       paired: false,
+      context: { scenario: 'routine', allergyStatus: 'unchecked', version: 0 },
       clips: [],
       streams: [{ ...full.streams[0], state: 'recording', bytesReceived: 0 }],
     };

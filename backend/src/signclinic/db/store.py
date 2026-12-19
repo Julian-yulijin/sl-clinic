@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from signclinic.api.schemas import (
     ClipView,
+    ReviewContext,
     SessionCreated,
     SessionJoined,
     SessionSnapshot,
@@ -47,6 +48,9 @@ def clip_view(clip: Clip):
         review_status=clip.review_status,
         review_note=clip.review_note,
         error=clip.error,
+        model_version=clip.model_version,
+        inference_ms=clip.inference_ms,
+        recording_available=clip.source == "live" and bool(clip.video_path),
     )
 
 
@@ -122,6 +126,11 @@ class Store:
             return SessionSnapshot(
                 session_id=session_id,
                 paired=item.patient_hash is not None,
+                context=ReviewContext(
+                    scenario=item.scenario,
+                    allergy_status=item.allergy_status,
+                    version=item.context_version,
+                ),
                 streams=[
                     StreamView(
                         stream_id=s.id,
@@ -133,6 +142,57 @@ class Store:
                 ],
                 clips=[clip_view(c) for c in clips],
             )
+
+    def save_context(self, session_id: str, token: str, body: ReviewContext):
+        self.authorize(session_id, token, "clinician")
+        with self.sessions.begin() as db:
+            session = db.get(Consultation, session_id, with_for_update=True)
+            if session.context_version != body.version:
+                raise DomainError(409, "核对信息已更新，请查看最新状态后重试")
+            session.scenario = body.scenario
+            session.allergy_status = body.allergy_status
+            session.context_version += 1
+            return body.model_copy(update={"version": session.context_version})
+
+    def recording(self, session_id: str, clip_id: str, token: str, root: Path):
+        self.authorize(session_id, token, "clinician")
+        with self.sessions() as db:
+            clip = db.get(Clip, clip_id)
+            if (
+                not clip
+                or clip.session_id != session_id
+                or clip.source != "live"
+                or not clip.video_path
+            ):
+                raise DomainError(404, "该语句没有可用的原始视频")
+            stream = db.get(RecordingStream, clip.stream_id)
+            if not stream or stream.session_id != session_id or stream.state != "completed":
+                raise DomainError(404, "该录制尚未完成")
+            path = Path(clip.video_path)
+            expected = root / session_id / (stream.id + path.suffix)
+            if (
+                path.suffix not in {".webm", ".mp4"}
+                or path != expected
+                or path != Path(stream.storage_path)
+                or path.is_symlink()
+                or path.resolve().parent != root.resolve() / session_id
+                or not path.is_file()
+                or path.stat().st_size != stream.bytes_received
+            ):
+                raise DomainError(404, "视频缺失或不完整，请重新录制")
+            return path
+
+    def retry(self, session_id: str, clip_id: str, token: str, root: Path, version: int):
+        self.recording(session_id, clip_id, token, root)
+        with self.sessions.begin() as db:
+            clip = db.get(Clip, clip_id, with_for_update=True)
+            if clip.status != "failed" or clip.version != version or clip.session_id != session_id:
+                raise DomainError(409, "任务状态已更新，请勿重复提交")
+            clip.status = "queued"
+            clip.error = None
+            clip.version += 1
+            db.flush()
+            return clip_view(clip)
 
     def start_stream(self, session_id: str, mime: str, directory: Path):
         if mime.split(";")[0].strip().lower() not in {"video/webm", "video/mp4"}:
@@ -188,6 +248,29 @@ class Store:
                     )
                 )
 
+    def complete_recording(self, stream_id: str, size: int, elapsed_ms: int):
+        # A worker must never see an unfinished stream or a partial file.
+        with self.sessions.begin() as db:
+            stream = db.get(RecordingStream, stream_id, with_for_update=True)
+            if stream.state != "recording":
+                raise DomainError(409, "该录制已经结束")
+            if not size or Path(stream.storage_path).stat().st_size != size:
+                raise DomainError(400, "视频为空或不完整，请重新录制")
+            stream.state = "completed"
+            stream.bytes_received = size
+            db.add(
+                Clip(
+                    session_id=stream.session_id,
+                    stream_id=stream.id,
+                    stream_order=stream.ordinal,
+                    sequence=1,
+                    start_ms=0,
+                    end_ms=elapsed_ms,
+                    source="live",
+                    video_path=stream.storage_path,
+                )
+            )
+
     def finish_stream(self, stream_id: str, size: int, state: str):
         with self.sessions.begin() as db:
             item = db.get(RecordingStream, stream_id)
@@ -211,14 +294,13 @@ class Store:
             db.flush()
             return clip_view(item)
 
-    def claim(self):
+    def claim(self, source: str | None = None):
         with self.sessions.begin() as db:
+            queued = select(Clip).where(Clip.status == "queued")
+            if source is not None:
+                queued = queued.where(Clip.source == source)
             item = db.scalar(
-                select(Clip)
-                .where(Clip.status == "queued")
-                .order_by(Clip.created_at, Clip.id)
-                .limit(1)
-                .with_for_update(skip_locked=True)
+                queued.order_by(Clip.created_at, Clip.id).limit(1).with_for_update(skip_locked=True)
             )
             if item is None:
                 return None
@@ -239,18 +321,17 @@ class Store:
             item.version += 1
 
     @contextmanager
-    def worker_lock(self):
+    def worker_lock(self, source: str | None = None):
         with self.engine.connect() as conn:
             locked = conn.scalar(text("SELECT GET_LOCK('signclinic_worker', 0)"))
             if locked != 1:
                 raise RuntimeError("Another worker is already running for this MySQL instance")
             try:
                 with self.sessions.begin() as db:
-                    items = db.scalars(
-                        select(Clip)
-                        .where(Clip.status.in_(["recognizing", "correcting"]))
-                        .with_for_update()
-                    ).all()
+                    inflight = select(Clip).where(Clip.status.in_(["recognizing", "correcting"]))
+                    if source is not None:
+                        inflight = inflight.where(Clip.source == source)
+                    items = db.scalars(inflight.with_for_update()).all()
                     for item in items:
                         item.status = "failed"
                         item.error = "Worker 上次运行中断，请重新录制"

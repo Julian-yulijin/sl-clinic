@@ -39,7 +39,11 @@ def store(database_url):
 @pytest.fixture
 def client(store, database_url, tmp_path):
     settings = Settings(
-        database_url=database_url, data_dir=tmp_path, mock_segment_seconds=0.01, poll_seconds=0.01
+        database_url=database_url,
+        data_dir=tmp_path,
+        pipeline_mode="mock",
+        mock_segment_seconds=0.01,
+        poll_seconds=0.01,
     )
     with TestClient(create_app(settings)) as result:
         yield result

@@ -17,7 +17,22 @@ class ErrorResponse(Schema):
 
 class Health(Schema):
     status: Literal["ok"] = "ok"
-    pipeline: Literal["mock"] = "mock"
+    pipeline: Literal["mock", "live"]
+
+
+class ReviewContext(Schema):
+    scenario: Literal["routine", "emergency"]
+    allergy_status: Literal["unchecked", "yes", "no", "unknown"]
+    version: int = Field(ge=0)
+
+
+class RetryRequest(Schema):
+    version: int = Field(ge=1)
+
+
+class InferenceHealth(Schema):
+    status: Literal["ready", "unavailable", "mock"]
+    model_version: str | None = None
 
 
 class SessionCreated(Schema):
@@ -57,6 +72,9 @@ class ClipView(Schema):
     review_status: ReviewStatus
     review_note: str
     error: str | None
+    model_version: str | None = None
+    inference_ms: int | None = None
+    recording_available: bool = False
 
 
 class StreamView(Schema):
@@ -69,6 +87,7 @@ class StreamView(Schema):
 class SessionSnapshot(Schema):
     session_id: str
     paired: bool
+    context: ReviewContext | None = None
     streams: list[StreamView]
     clips: list[ClipView]
 

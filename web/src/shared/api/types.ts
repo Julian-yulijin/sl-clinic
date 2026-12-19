@@ -8,3 +8,5 @@ export type Health = components['schemas']['Health'];
 export type ClientEvent = components['schemas']['ClientEvent'];
 export type ServerEvent = components['schemas']['ServerEvent'];
 export type SessionCredential = { sessionId: string; token: string; pairToken?: string };
+export type ReviewContext = components['schemas']['ReviewContext'];
+export type InferenceHealth = components['schemas']['InferenceHealth'];

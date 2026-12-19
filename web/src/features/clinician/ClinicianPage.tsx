@@ -3,12 +3,13 @@ import QRCode from 'qrcode';
 import { createSession, getHealth, getSnapshot, reviewClip } from '../../shared/api/http';
 import { connectLive, type LiveChannel } from '../../shared/api/live';
 import type { Clip, SessionCredential, Snapshot } from '../../shared/api/types';
-import { Mark } from '../../shared/icons';
+import { Brand, Icon, SignArt } from '../../app/ClinicArt';
 import { mergeClips, mergeSnapshot } from '../../shared/merge';
 import { MOCK_CREATED, MOCK_SNAPSHOT } from '../../shared/mock/fixtures';
 import { errorMessage, loadSession, saveSession } from '../../shared/session';
+import { allergy, ReviewBar, RecordingReview, ServiceCheck } from './ReviewTools';
 import { ReplayPanel } from './ReplayPanel';
-import { flagLabel, summarizeClips } from './summary';
+import { flagLabel, reviewText, summarizeClips } from './summary';
 
 /** 仅开发环境生效的离线预览：/clinician?mock=1，默认仍连真实 /api。 */
 const MOCK_PREVIEW =
@@ -21,41 +22,6 @@ function shortSessionId(value: string): string {
 function formatTime(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-type ClipWithVideo = Clip & { videoUrl?: string | null };
-
-function ClipPlayer({ src, startMs, endMs }: { src: string; startMs: number; endMs: number }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const video = ref.current;
-    if (!video) return;
-    video.currentTime = Math.max(0, startMs) / 1000;
-    void video.play().catch(() => {});
-  }, [src, startMs]);
-  if (failed) {
-    return (
-      <p className="clip-player-empty" aria-disabled="true">
-        手语视频暂未接入，请结合「识别原文」与上下文判断。
-      </p>
-    );
-  }
-  return (
-    <video
-      ref={ref}
-      className="clip-player"
-      src={src}
-      playsInline
-      preload="metadata"
-      controls
-      onError={() => setFailed(true)}
-      onTimeUpdate={(event) => {
-        const video = event.currentTarget;
-        if (endMs > startMs && video.currentTime * 1000 > endMs) video.pause();
-      }}
-    />
-  );
 }
 
 const statusNames: Record<Clip['status'], string> = {
@@ -72,10 +38,27 @@ const reviewNames: Record<Clip['reviewStatus'], string> = {
 };
 
 const GUIDE_STEPS = [
-  '这是患者说的第 1 句，先看中间卡片。',
-  '这些标签是系统标记的重点：时间、否定、过敏、用药。',
-  '没问题点「确认无误」，会自动跳到下一句。',
+  '先选一条待确认语句。实拍语句可回放原视频。',
+  '逐项核实时间、否定词、药名和过敏史。即使没有标记也要核实。',
+  '确认后自动跳到下一条。需要重述时，请当面提醒患者重新录制。',
 ];
+
+function Steps({ step }: { step: number }) {
+  return (
+    <ol className="stages" aria-label="问诊进度">
+      {['患者配对', '逐句核对', '问诊记录'].map((title, i) => (
+        <li
+          key={title}
+          aria-current={step === i ? 'step' : undefined}
+          className={i <= step ? 'reached' : ''}
+        >
+          <b>{i < step ? <Icon name="check" /> : i + 1}</b>
+          {title}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 function Pairing({ token }: { token: string }) {
   const url = new URL('/patient', location.origin);
@@ -85,7 +68,7 @@ function Pairing({ token }: { token: string }) {
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void QRCode.toDataURL(link, { width: 208, margin: 2 })
+    void QRCode.toDataURL(link, { width: 520, margin: 4 })
       .then((data) => {
         if (active) setImage(data);
       })
@@ -98,16 +81,21 @@ function Pairing({ token }: { token: string }) {
   }, [link]);
   return (
     <section className="pairing">
-      <div>
+      <div className="qr-box">
         {image ? (
-          <img src={image} alt="患者加入本次问诊的二维码" width="208" height="208" />
+          <img src={image} alt="患者加入本次问诊的二维码" width="260" height="260" />
         ) : (
-          <p role="status">正在生成二维码</p>
+          <p role="status">{error ? '生成失败' : '正在生成二维码'}</p>
         )}
       </div>
       <div>
-        <h2>等待患者加入</h2>
-        <p>手机扫码后，点击「加入问诊」。</p>
+        <p className="eyebrow">
+          <Icon name="scan" />
+          等待患者加入
+        </p>
+        <h1>请患者用手机扫码</h1>
+        <p>用手机相机扫描二维码，在浏览器中打开。按提示登录后，点击「加入问诊」。</p>
+        <p>配对后将自动进入核对页面。请勿转发本次二维码。</p>
         <a className="text-link" href={link} target="_blank" rel="noreferrer">
           打开患者页
         </a>
@@ -126,15 +114,19 @@ function ReviewEditor({
   token,
   mock,
   highlight,
+  draft,
+  onChange,
   onSaved,
 }: {
   clip: Clip;
   token: string;
   mock?: boolean;
   highlight?: boolean;
+  draft?: string;
+  onChange: (note: string) => void;
   onSaved: (clip: Clip) => void;
 }) {
-  const [note, setNote] = useState(clip.reviewNote);
+  const note = draft ?? clip.reviewNote;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   async function save(reviewStatus: 'confirmed' | 'repeat_requested') {
@@ -159,35 +151,48 @@ function ReviewEditor({
   }
   return (
     <section className={`review${highlight ? ' guide-highlight' : ''}`}>
-      <h2>医护复核</h2>
-      <p>与患者确认后，记录核对结果。</p>
-      <label htmlFor="review-note">补充说明（可选）</label>
+      <div className="note-line">
+        <label htmlFor="review-note">补充说明（可选）</label>
+        <small>{note.length} / 2000</small>
+      </div>
       <textarea
         id="review-note"
         value={note}
-        onChange={(event) => setNote(event.target.value)}
+        onChange={(event) => onChange(event.target.value)}
         maxLength={2000}
         disabled={clip.status !== 'completed' || saving}
-        placeholder="记录核对中发现的问题，可留空"
+        rows={2}
+        placeholder="填写患者补充的信息或核实结果"
       />
+      {draft !== undefined && (
+        <p className="review-hint">
+          备注待提交，刷新后会丢失。
+          <button disabled={saving} onClick={() => onChange(clip.reviewNote)}>
+            撤销修改
+          </button>
+        </p>
+      )}
       <div className="review-actions">
         <button
           className="primary"
           disabled={clip.status !== 'completed' || saving}
           onClick={() => void save('confirmed')}
         >
-          {saving ? '正在保存' : '确认无误，下一句'}
+          <Icon name="check" /> {saving ? '正在保存' : '确认无误，下一句'}
         </button>
         <button
           disabled={clip.status !== 'completed' || saving}
           onClick={() => void save('repeat_requested')}
         >
+          <Icon name="repeat" />
           请患者重述
         </button>
       </div>
-      <p className="review-hint">确认无误：本句标记为已确认；请患者重述：本句退回患者重新录制。</p>
+      {clip.reviewStatus === 'repeat_requested' && (
+        <p className="repeat-note">已标记重述。请当面提醒患者补录，核实这句话后再确认。</p>
+      )}
       <p className="review-state" role="status">
-        {reviewNames[clip.reviewStatus]}
+        {clip.status === 'completed' ? reviewNames[clip.reviewStatus] : statusNames[clip.status]}
       </p>
       {error && (
         <p className="error" role="alert">
@@ -221,18 +226,32 @@ export function ClinicianPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const queue = useRef<HTMLDivElement>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [replay, setReplay] = useState(false);
+  useEffect(() => {
+    const reading = currentClip.current;
+    if (reading && reading.getBoundingClientRect().top < 0) {
+      reading.scrollIntoView({ block: 'start' });
+    }
+  }, [selectedId]);
+  useEffect(() => {
+    const list = queue.current;
+    const row = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!list || !row) return;
+    const bounds = list.getBoundingClientRect(),
+      item = row.getBoundingClientRect();
+    if (item.left < bounds.left) list.scrollLeft += item.left - bounds.left;
+    else if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right;
+    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+  }, [selectedId, replay, reviewing, snapshot?.clips.length]);
   const [pipeline, setPipeline] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [bannerDismissed, setBannerDismissed] = useState(
-    () => localStorage.getItem('signclinic.mock-banner') === 'dismissed',
-  );
-  const [guideStep, setGuideStep] = useState<number | null>(() =>
-    localStorage.getItem('signclinic.guide-done') === 'done' ? null : 0,
-  );
+  const [copied, setCopied] = useState('');
+  const [guideStep, setGuideStep] = useState<number | null>(null);
   const [toast, setToast] = useState('');
   function finishGuide() {
-    localStorage.setItem('signclinic.guide-done', 'done');
     setGuideStep(null);
   }
   useEffect(() => {
@@ -257,7 +276,6 @@ export function ClinicianPage() {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        localStorage.setItem('signclinic.guide-done', 'done');
         setGuideStep(null);
       }
     }
@@ -272,54 +290,85 @@ export function ClinicianPage() {
     function acceptSnapshot(value: Snapshot) {
       if (!active) return;
       setSnapshot((previous) => mergeSnapshot(previous, value));
-      setSelectedId((previous) => previous ?? value.clips[0]?.clipId ?? null);
+      setSelectedId((previous) => {
+        const current = value.clips.find((clip) => clip.clipId === previous);
+        const latest = value.clips.at(-1);
+        if (
+          latest?.source === 'live' &&
+          latest.reviewStatus === 'pending' &&
+          (!current || current.status === 'failed' || current.reviewStatus !== 'pending')
+        ) {
+          return latest.clipId;
+        }
+        return previous ?? value.clips[0]?.clipId ?? null;
+      });
     }
+    let attempts = 0;
+    let generation = 0;
+    function reconnect(message: string, id: number) {
+      if (!active || generation !== id) return;
+      generation++;
+      const previous = live;
+      live = undefined;
+      previous?.close();
+      setConnection('error');
+      const delay = Math.min(1500 * 2 ** attempts++, 15000);
+      setError(message + '。将在 ' + Math.ceil(delay / 1000) + ' 秒内自动重连。');
+      clearTimeout(timer);
+      timer = setTimeout(() => void open(), delay);
+    }
+    function online() {
+      if (!active || live) return;
+      clearTimeout(timer);
+      attempts = 0;
+      void open();
+    }
+    window.addEventListener('online', online);
     async function open() {
+      if (!active) return;
+      const id = ++generation;
       try {
         const channel = await connectLive(session!.sessionId, session!.token, (event) => {
-          if (!active) return;
+          if (!active || generation !== id) return;
           if (event.type === 'session.snapshot') acceptSnapshot(event.session);
           if (event.type === 'clip.updated') {
             setSnapshot((previous) =>
-              previous
+              previous?.sessionId === event.clip.sessionId
                 ? { ...previous, clips: mergeClips(previous.clips, [event.clip]) }
                 : previous,
             );
             setSelectedId((previous) => previous ?? event.clip.clipId);
           }
         });
-        if (!active) {
+        if (!active || generation !== id) {
           channel.close();
           return;
         }
         live = channel;
-        channel.onClose((message) => {
-          if (!active) return;
-          setConnection('error');
-          setError(message);
-          timer = setTimeout(() => {
-            if (active) void open();
-          }, 1500);
-        });
+        channel.onClose((message) => reconnect(message, id));
+        timer = setTimeout(() => reconnect('会话恢复超时', id), 12000);
+        const restored = await getSnapshot(session!.sessionId, session!.token);
+        if (!active || generation !== id) return;
+        clearTimeout(timer);
+        acceptSnapshot(restored);
+        attempts = 0;
         setConnection('connected');
         setError('');
-        acceptSnapshot(await getSnapshot(session!.sessionId, session!.token));
       } catch (caught) {
-        if (active) {
-          setConnection('error');
-          setError(errorMessage(caught));
-        }
+        reconnect(errorMessage(caught), id);
       }
     }
     void open();
     return () => {
       active = false;
       clearTimeout(timer);
+      window.removeEventListener('online', online);
       live?.close();
     };
   }, [session, retry]);
   async function create() {
     if (MOCK_PREVIEW) {
+      setDrafts({});
       setSnapshot(MOCK_SNAPSHOT);
       setSelectedId(MOCK_SNAPSHOT.clips[0]?.clipId ?? null);
       setError('');
@@ -337,9 +386,14 @@ export function ClinicianPage() {
         pairToken: created.pairToken,
       };
       saveSession('clinician', next);
+      setDrafts({});
+      setGuideStep(null);
+      setToast('');
+      setCopied('');
       setSnapshot(null);
       setSelectedId(null);
       setConnection('connecting');
+      setReviewing(false);
       setSession(next);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -350,7 +404,7 @@ export function ClinicianPage() {
   if (replay) return <ReplayPanel onExit={() => setReplay(false)} />;
   const clips = snapshot?.clips ?? [];
   const summary = summarizeClips(clips);
-  const usingMock = MOCK_PREVIEW || clips.some((clip) => clip.source === 'mock');
+  const usingMock = MOCK_PREVIEW;
   const sourceTag =
     clips.length > 0
       ? [
@@ -376,74 +430,89 @@ export function ClinicianPage() {
   const confirmed = confirmable.filter((clip) => clip.reviewStatus === 'confirmed').length;
   const confirmPercent =
     confirmable.length === 0 ? 0 : Math.round((confirmed / confirmable.length) * 100);
-  const remainingMinutes = Math.max(1, Math.ceil(summary.pending / 2));
   const recording = snapshot?.streams.some((stream) => stream.state === 'recording');
   const lastStream = snapshot?.streams.at(-1);
   const selectedIndex = clips.findIndex((clip) => clip.clipId === selected?.clipId);
-  const videoSrc = selected
-    ? (selected as ClipWithVideo).videoUrl ||
-      (MOCK_PREVIEW || selected.source === 'mock' || selected.source === 'replay'
-        ? '/replay/csl-clinic.mp4'
-        : undefined)
-    : undefined;
-  const showDone = confirmable.length > 0 && summary.pending === 0;
+
+  const scenario = snapshot?.context?.scenario === 'emergency' ? '急诊核对' : '普通问诊';
+  const hasLive = clips.some((clip) => clip.source === 'live');
+  const finished =
+    confirmable.length > 0 &&
+    confirmed === confirmable.length &&
+    !recording &&
+    !clips.some(
+      (clip) =>
+        clip.status === 'queued' || clip.status === 'recognizing' || clip.status === 'correcting',
+    ) &&
+    lastStream?.state !== 'interrupted' &&
+    clips.at(-1)?.status !== 'failed';
+  const showDone = finished && !reviewing && Object.keys(drafts).length === 0;
   const unprocessed = clips.length - confirmable.length;
   function clipNumber(clip: Clip): number {
     return clips.findIndex((item) => item.clipId === clip.clipId) + 1;
   }
+  const recordText = showDone
+    ? [
+        scenario +
+          ' · ' +
+          sourceTag +
+          ' · 药物过敏核对结果：' +
+          allergy[snapshot?.context?.allergyStatus ?? 'unchecked'],
+        ...confirmable.map(
+          (clip, index) =>
+            index +
+            1 +
+            '. ' +
+            (reviewText(clip) || '（无文本）') +
+            (clip.reviewNote ? '\n医护备注：' + clip.reviewNote : ''),
+        ),
+        ...(unprocessed ? ['另有 ' + unprocessed + ' 段识别失败，未纳入译文。'] : []),
+      ].join('\n')
+    : '';
   function copyRecord() {
-    const text = clips
-      .map((clip, index) => `${index + 1}. ${clip.correctedText || clip.rawText || '（无文本）'}`)
-      .join('\n');
+    if (!navigator.clipboard) {
+      setToast('请长按或选中记录，手动复制。');
+      return;
+    }
+    const text = recordText;
     void navigator.clipboard
       .writeText(text)
-      .then(() => setCopied(true))
-      .catch(() => setError('复制失败，请手动选择文本。'));
+      .then(() => setCopied(recordText))
+      .catch(() => setToast('复制失败，请手动选择文本。'));
   }
   return (
     <main className="clinician-layout">
       <header className="app-header">
-        <div className="header-brand">
-          <a className="wordmark" href="/clinician">
-            <Mark />
-            <span className="wordmark-text">
-              <strong>手语问诊</strong>
-              <small>医护复核台 · 急诊</small>
-            </span>
-          </a>
-          {!MOCK_PREVIEW && (
-            <span className="source-tag" title="识别结果来源">
-              {sourceTag}
-            </span>
-          )}
-        </div>
+        <Brand />
         <div className="header-actions">
-          {session && (
-            <button disabled={busy} onClick={() => void create()}>
-              新建会话
+          <span className="source-tag">{MOCK_PREVIEW ? '演示数据 · 仅预览' : sourceTag}</span>
+          {pipeline === 'live' && !MOCK_PREVIEW && <ServiceCheck />}
+          {selected && !showDone && (
+            <button
+              className="help"
+              aria-label="操作引导"
+              title="操作引导"
+              aria-pressed={guideStep !== null}
+              onClick={() => setGuideStep(guideStep === null ? 0 : null)}
+            >
+              <Icon name="help" />
             </button>
+          )}
+          {session && (
+            <>
+              <button className="demo-link" onClick={() => setReplay(true)}>
+                <Icon name="play" />
+                {MOCK_PREVIEW ? '看一遍完整流程' : '演示回放'}
+              </button>
+              <button disabled={busy} onClick={() => void create()}>
+                <Icon name="plus" />
+                新建会话
+              </button>
+            </>
           )}
         </div>
       </header>
-      {MOCK_PREVIEW && !bannerDismissed && (
-        <div className="mock-banner" role="note">
-          <span>演示数据 · 非真实患者 · 不会写入任何记录</span>
-          <div className="mock-banner-actions">
-            <button onClick={() => setReplay(true)}>看一遍完整流程 →</button>
-            <button
-              className="mock-banner-close"
-              aria-label="关闭演示提示"
-              onClick={() => {
-                localStorage.setItem('signclinic.mock-banner', 'dismissed');
-                setBannerDismissed(true);
-              }}
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
-      {selected && guideStep !== null && (
+      {selected && !showDone && guideStep !== null && (
         <aside className="guide" role="dialog" aria-label="操作引导">
           <p className="guide-kicker">快速上手 {guideStep + 1} / 3</p>
           <p className="guide-text">{GUIDE_STEPS[guideStep]}</p>
@@ -462,75 +531,106 @@ export function ClinicianPage() {
         </aside>
       )}
       {!session ? (
-        <section className="welcome">
-          <div className="welcome-main">
-            <p className="welcome-kicker">医护端 · 第一次使用</p>
-            <h1>两分钟核对一次手语问诊</h1>
-            <ol className="welcome-steps">
-              <li>
-                <span className="welcome-step-index">1</span>
-                <div>
-                  <strong>患者扫码，用手语说一句</strong>
-                  <p>系统把这段手语识别成中文，按句切好放在左侧。</p>
-                </div>
-              </li>
-              <li>
-                <span className="welcome-step-index">2</span>
-                <div>
-                  <strong>你逐句确认</strong>
-                  <p>否定词、时间、剂量和过敏史最容易出错，这里是人工第二道保险。</p>
-                </div>
-              </li>
-              <li>
-                <span className="welcome-step-index">3</span>
-                <div>
-                  <strong>确认完写入记录</strong>
-                  <p>全部语句确认后进入问诊记录，平均每人约 2 分钟。</p>
-                </div>
-              </li>
-            </ol>
-            <div className="welcome-actions">
-              <button onClick={() => setReplay(true)}>看 30 秒演示</button>
-              <button className="primary" disabled={busy} onClick={() => void create()}>
-                {busy ? '正在创建' : '创建本次问诊'}
-              </button>
-            </div>
-            {error && (
-              <p className="error" role="alert">
-                {error}
+        <div className="home">
+          <section className="welcome">
+            <div className="welcome-main">
+              <p className="eyebrow">
+                <Icon name="chat" />
+                医护端 · 手语沟通
               </p>
-            )}
-          </div>
-          <aside className="welcome-preview" aria-hidden="true">
-            <p className="welcome-preview-kicker">界面样例</p>
-            <p className="welcome-preview-phrase">以前用过该药，最近没有使用。</p>
-            <div className="welcome-preview-meta">
-              <span className="flag-chip flag-time">时间</span>
-              <span className="flag-chip flag-negation">否定</span>
+              <h1>开始手语问诊</h1>
+              <p className="lead">患者用手机录制手语，每段录完后，您可以在这里查看并核对译文。</p>
+              <div className="welcome-actions">
+                <button className="primary" disabled={busy} onClick={() => void create()}>
+                  <Icon name="plus" />
+                  {busy ? '正在创建' : '创建本次问诊'}
+                </button>
+                <button onClick={() => setReplay(true)}>
+                  <Icon name="play" />
+                  查看只读演示
+                </button>
+              </div>
+              {error && (
+                <p role="alert" className="error">
+                  {error}
+                </p>
+              )}
             </div>
-            <p className="welcome-preview-note">系统标出可能影响判断的词，由你逐句确认。</p>
-          </aside>
-        </section>
+            <SignArt />
+          </section>
+          <section className="flow">
+            <h2>问诊流程</h2>
+            <ol>
+              {(
+                [
+                  ['scan', '扫码配对', '请患者用手机扫码加入。'],
+                  ['chat', '逐句核对', '对照原视频，向患者核实译文。'],
+                  ['sheet', '整理记录', '复核后可复制或打印记录。'],
+                ] as const
+              ).map(([name, title, detail], i) => (
+                <li key={title}>
+                  <div className="symbol">
+                    <Icon name={name} />
+                  </div>
+                  <div>
+                    <h3>
+                      <span>0{i + 1}</span>
+                      {title}
+                    </h3>
+                    <p>{detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
       ) : (
         <>
-          <div className="patient-bar">
-            <span className="patient-main">
-              患者 · 手语沟通 · 已录 {snapshot?.streams.length ?? 0} 段
-            </span>
-            <span className="patient-meta">
-              第 {selectedIndex >= 0 ? selectedIndex + 1 : '–'} / {clips.length} 句 ·{' '}
-              {recording
-                ? '录制中'
-                : connection === 'error'
+          <Steps step={showDone ? 2 : snapshot?.paired ? 1 : 0} />
+          <div className="visit-bar">
+            {snapshot && (
+              <ReviewBar
+                key={session.sessionId}
+                session={session}
+                preview={MOCK_PREVIEW}
+                context={snapshot.context}
+                pending={summary.pending}
+                onSave={(context) =>
+                  setSnapshot((prev) =>
+                    prev?.sessionId === session.sessionId
+                      ? mergeSnapshot(prev, { ...prev, context })
+                      : prev,
+                  )
+                }
+              />
+            )}
+            {reviewing && finished && Object.keys(drafts).length === 0 && (
+              <button onClick={() => setReviewing(false)}>返回确认结果</button>
+            )}
+            <div className="patient-bar">
+              {snapshot?.paired && (
+                <span className="patient-main">
+                  已录 {snapshot.streams.filter((s) => s.state === 'completed').length} 段
+                </span>
+              )}
+              <span
+                className="patient-meta"
+                data-status={connection === 'error' ? 'error' : recording ? 'recording' : 'normal'}
+              >
+                {connection === 'error'
                   ? '连接中断'
                   : connection === 'connecting'
                     ? '连接中'
-                    : '已暂停'}
-            </span>
+                    : !snapshot?.paired
+                      ? '等待扫码'
+                      : recording
+                        ? '患者录制中'
+                        : lastStream?.state === 'interrupted'
+                          ? '录制中断'
+                          : '已配对'}
+              </span>
+            </div>
           </div>
-          {selected && !showDone && (
-            <p className="task-instruction">确认这句话是不是患者的意思 → 点「确认无误」</p>
-          )}
           {error && (
             <div className="connection-error" role="alert">
               <div>
@@ -546,9 +646,7 @@ export function ClinicianPage() {
           )}
           {!snapshot && !error && (
             <section className="loading" aria-label="正在读取会话" aria-busy="true">
-              <div />
-              <div />
-              <div />
+              <p>正在读取问诊记录…</p>
             </section>
           )}
           {snapshot && !snapshot.paired && session.pairToken && (
@@ -556,10 +654,13 @@ export function ClinicianPage() {
           )}
           {snapshot?.paired && !selected && (
             <section className="waiting">
+              <div className="symbol">
+                <Icon name={recording ? 'chat' : 'check'} />
+              </div>
               <h2>{recording ? '正在接收视频' : '等待患者开始录制'}</h2>
               <p>
                 {recording
-                  ? '第一句处理完成后将在这里显示。'
+                  ? '录制结束后，请在这里核对翻译结果。'
                   : lastStream?.state === 'interrupted'
                     ? '上次录制已中断，请在手机重新开始。'
                     : '在手机点击「开始录制」。'}
@@ -568,13 +669,18 @@ export function ClinicianPage() {
           )}
           {selected && showDone && (
             <section className="done">
+              <div className="symbol">
+                <Icon name="check" />
+              </div>
               <h2>本次问诊 {confirmable.length} 句已全部确认</h2>
-              <p>记录已写入本次问诊，可复制到病历或打印。</p>
-              {unprocessed > 0 && <p>另有 {unprocessed} 句尚未完成识别，未纳入本次确认。</p>}
+              <p>患者仍可继续补充。确认表达结束后，再复制或打印记录。</p>
+              <div className="review-record">{recordText}</div>
+
               <div className="done-actions">
                 <button className="primary" onClick={copyRecord}>
-                  {copied ? '已复制' : '复制记录'}
+                  {copied === recordText ? '已复制' : '复制记录'}
                 </button>
+                <button onClick={() => setReviewing(true)}>回看已核对语句</button>
                 <button onClick={() => window.print()}>打印</button>
                 <button disabled={busy} onClick={() => void create()}>
                   开始下一位
@@ -586,6 +692,7 @@ export function ClinicianPage() {
             <div className="workspace">
               <section className="history queue">
                 <h2>
+                  <Icon name="list" />
                   问诊记录 <span className="history-count">{clips.length}</span>
                 </h2>
                 <div
@@ -593,22 +700,23 @@ export function ClinicianPage() {
                   role="progressbar"
                   aria-label="核对进度"
                   aria-valuemin={0}
-                  aria-valuemax={confirmable.length}
+                  aria-valuemax={Math.max(confirmable.length, 1)}
                   aria-valuenow={confirmed}
                   aria-valuetext={`已确认 ${confirmed} / ${confirmable.length} 句`}
                 >
                   <span className="queue-progress-label">
-                    已确认 {confirmed}/{confirmable.length} · 约 {remainingMinutes} 分钟
+                    已确认 {confirmed} / {confirmable.length} 句
                   </span>
                   <span className="queue-progress-track">
                     <span style={{ width: `${confirmPercent}%` }} />
                   </span>
                 </div>
-                <div className="clip-list">
+                <div ref={queue} className="clip-list">
                   {clips.map((clip, index) => (
                     <button
                       key={clip.clipId}
                       className="clip-row"
+                      data-state={clip.status === 'completed' ? clip.reviewStatus : clip.status}
                       aria-pressed={selected.clipId === clip.clipId}
                       onClick={() => {
                         setSelectedId(clip.clipId);
@@ -616,7 +724,10 @@ export function ClinicianPage() {
                       }}
                     >
                       <span className="clip-number">第 {index + 1} 句</span>
-                      <span className="clip-text">{clip.correctedText || clip.rawText || '—'}</span>
+                      <span className="clip-text">
+                        {reviewText(clip) || statusNames[clip.status]}
+                        {drafts[clip.clipId] !== undefined && <small> · 未保存</small>}
+                      </span>
                       <span className="clip-status">
                         {clip.status === 'completed'
                           ? reviewNames[clip.reviewStatus]
@@ -632,26 +743,50 @@ export function ClinicianPage() {
                   className={`reading${guideStep === 0 ? ' guide-highlight' : ''}`}
                   aria-label="当前语句"
                 >
-                  <p className="reading-kicker">当前语句</p>
                   <figcaption className="reading-meta">
                     <span>
                       第 {selectedIndex + 1} 句 · 第 {selected.streamOrder} 段录制
                     </span>
                     <span className="reading-time" title="该句的源视频时间码">
-                      ▶ {formatTime(selected.startMs)}–{formatTime(selected.endMs)}
+                      {formatTime(selected.startMs)}–{formatTime(selected.endMs)}
                     </span>
-                    <span>
+                    <span
+                      className="read-state"
+                      data-state={
+                        selected.status === 'completed' ? selected.reviewStatus : selected.status
+                      }
+                    >
                       {selected.status === 'completed'
                         ? reviewNames[selected.reviewStatus]
                         : statusNames[selected.status]}
                     </span>
                   </figcaption>
-                  {videoSrc && (
-                    <ClipPlayer src={videoSrc} startMs={selected.startMs} endMs={selected.endMs} />
+                  {selected.status === 'completed' && (
+                    <p className="reading-kicker">
+                      {selected.correctedText && !selected.reviewFlags.includes('correction_failed')
+                        ? '校订译文'
+                        : '识别原文'}
+                    </p>
                   )}
-                  <h2 className="phrase">{selected.correctedText || selected.rawText || '—'}</h2>
+                  <h2 className="phrase" aria-live="polite">
+                    {reviewText(selected) || statusNames[selected.status]}
+                  </h2>
+                  {selected.source === 'live' && (
+                    <RecordingReview
+                      key={selected.clipId}
+                      clip={selected}
+                      token={session.token}
+                      onRetry={(clip) =>
+                        setSnapshot((prev) =>
+                          prev?.sessionId === clip.sessionId
+                            ? { ...prev, clips: mergeClips(prev.clips, [clip]) }
+                            : prev,
+                        )
+                      }
+                    />
+                  )}
                   <div className="reading-evidence">
-                    {selected.rawText && (
+                    {selected.rawText && selected.rawText !== reviewText(selected) && (
                       <div className="raw">
                         <span>识别原文</span>
                         <p>{selected.rawText}</p>
@@ -681,6 +816,12 @@ export function ClinicianPage() {
                         : selected.source === 'replay'
                           ? '演示回放'
                           : '实拍识别'}
+                      {selected.source === 'live' &&
+                        selected.status === 'completed' &&
+                        (selected.correctedText &&
+                        !selected.reviewFlags.includes('correction_failed')
+                          ? ' · 请对照原文核实。'
+                          : ' · 未经自动校订，请向患者核实。')}
                     </p>
                   </div>
                 </figure>
@@ -690,9 +831,25 @@ export function ClinicianPage() {
                   token={session.token}
                   mock={MOCK_PREVIEW}
                   highlight={guideStep === 2}
+                  draft={drafts[selected.clipId]}
+                  onChange={(note) =>
+                    setDrafts((prev) => {
+                      const copy = { ...prev };
+                      if (note === selected.reviewNote) delete copy[selected.clipId];
+                      else copy[selected.clipId] = note;
+                      return copy;
+                    })
+                  }
                   onSaved={(saved) => {
+                    if (saved.sessionId !== session.sessionId) return;
+                    setDrafts((prev) => {
+                      if (prev[saved.clipId] !== saved.reviewNote) return prev;
+                      const copy = { ...prev };
+                      delete copy[saved.clipId];
+                      return copy;
+                    });
                     setSnapshot((previous) =>
-                      previous
+                      previous?.sessionId === saved.sessionId
                         ? { ...previous, clips: mergeClips(previous.clips, [saved]) }
                         : previous,
                     );
@@ -712,9 +869,12 @@ export function ClinicianPage() {
                           ? `第 ${savedIndex + 1} 句已确认，已跳到下一句`
                           : `第 ${savedIndex + 1} 句已确认`,
                       );
-                      if (next) setSelectedId(next.clipId);
+                      if (next)
+                        setSelectedId((current) =>
+                          current === saved.clipId ? next.clipId : current,
+                        );
                     } else {
-                      setToast(`第 ${savedIndex + 1} 句已退回患者重录`);
+                      setToast(`第 ${savedIndex + 1} 句已标记，请提醒患者重新录制`);
                     }
                   }}
                 />
@@ -723,31 +883,86 @@ export function ClinicianPage() {
                 {snapshot && clips.length > 0 && (
                   <section className="triage" aria-label="风险速览摘要">
                     <div className="triage-head">
-                      <h2>风险速览</h2>
+                      <h2>
+                        <Icon name="shield" />
+                        风险速览
+                      </h2>
                     </div>
-                    <div className="triage-metrics">
-                      <span className="triage-metric">
-                        <span className="triage-label">待确认</span>
-                        <strong>{summary.pending}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">过敏</span>
-                        <strong>{summary.allergy.length}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">用药</span>
-                        <strong>{summary.medication.length}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">否定</span>
-                        <strong>{summary.negation}</strong>
-                      </span>
-                      <span className="triage-metric">
-                        <span className="triage-label">听不清</span>
-                        <strong>{summary.uncertain.length}</strong>
-                      </span>
-                    </div>
-                    {summary.allergy.length > 0 && (
+                    {hasLive &&
+                    !clips.some((c) => c.source === 'live' && c.reviewFlags.length > 0) ? (
+                      <p className="source-note">
+                        待确认 {summary.pending}{' '}
+                        句。实拍译文尚未进行风险分析。静止画面也可能生成文字。
+                      </p>
+                    ) : (
+                      <div className="triage-metrics">
+                        <span className="triage-metric">
+                          <span className="triage-label">待确认</span>
+                          <strong>{summary.pending}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">过敏</span>
+                          <strong>{summary.allergy.length}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">用药</span>
+                          <strong>{summary.medication.length}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">否定</span>
+                          <strong>{summary.negation}</strong>
+                        </span>
+                        <span className="triage-metric">
+                          <span className="triage-label">不确定</span>
+                          <strong>{summary.uncertain.length}</strong>
+                        </span>
+                      </div>
+                    )}
+                    {scenario === '急诊核对' && (
+                      <section className="urgent-points" aria-label="急诊重点核对">
+                        <strong>逐句核实</strong>
+                        {(['negation', 'time', 'medication', 'allergy'] as const).map((flag) => {
+                          const matches = clips.filter((c) => c.reviewFlags.includes(flag));
+                          return (
+                            <div key={flag}>
+                              <span>{flagLabel(flag)}</span>
+                              {matches.length ? (
+                                matches.map((c) => (
+                                  <button
+                                    key={c.clipId}
+                                    aria-pressed={c.clipId === selected.clipId}
+                                    onClick={() => {
+                                      setSelectedId(c.clipId);
+                                      currentClip.current?.scrollIntoView({ block: 'start' });
+                                    }}
+                                  >
+                                    第 {clipNumber(c)} 句 · {reviewNames[c.reviewStatus]}
+                                  </button>
+                                ))
+                              ) : (
+                                <small>未标记，请人工核实</small>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {summary.pending > 0 && (
+                          <button
+                            onClick={() => {
+                              const pending = clips.find(
+                                (c) => c.status === 'completed' && c.reviewStatus === 'pending',
+                              );
+                              if (pending) {
+                                setSelectedId(pending.clipId);
+                                currentClip.current?.scrollIntoView({ block: 'start' });
+                              }
+                            }}
+                          >
+                            定位待核对语句（{summary.pending}）
+                          </button>
+                        )}
+                      </section>
+                    )}
+                    {snapshot.context?.scenario !== 'emergency' && summary.allergy.length > 0 && (
                       <div className="triage-list">
                         {summary.allergy.map((clip) => (
                           <button
@@ -759,49 +974,36 @@ export function ClinicianPage() {
                             }}
                           >
                             <span className="triage-flag">过敏</span> 第 {clipNumber(clip)} 句：
-                            {clip.correctedText || clip.rawText || '待识别'}
+                            {reviewText(clip) || '待识别'}
                           </button>
                         ))}
                       </div>
                     )}
-                    {summary.medication.length > 0 && (
-                      <div className="triage-list">
-                        {summary.medication.map((clip) => (
-                          <button
-                            key={clip.clipId}
-                            className="triage-item"
-                            onClick={() => {
-                              setSelectedId(clip.clipId);
-                              currentClip.current?.scrollIntoView({ block: 'start' });
-                            }}
-                          >
-                            <span className="triage-flag">用药</span> 第 {clipNumber(clip)} 句：
-                            {clip.correctedText || clip.rawText || '待识别'}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {snapshot.context?.scenario !== 'emergency' &&
+                      summary.medication.length > 0 && (
+                        <div className="triage-list">
+                          {summary.medication.map((clip) => (
+                            <button
+                              key={clip.clipId}
+                              className="triage-item"
+                              onClick={() => {
+                                setSelectedId(clip.clipId);
+                                currentClip.current?.scrollIntoView({ block: 'start' });
+                              }}
+                            >
+                              <span className="triage-flag">用药</span> 第 {clipNumber(clip)} 句：
+                              {reviewText(clip) || '待识别'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                   </section>
                 )}
-                <section className="context-card context-session">
-                  <h2>会话信息</h2>
-                  <dl className="context-list">
-                    <div>
-                      <dt>会话</dt>
-                      <dd className="text" title={session.sessionId}>
-                        {shortSessionId(session.sessionId)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>场景</dt>
-                      <dd className="text">普通问诊 / 急诊核对</dd>
-                    </div>
-                  </dl>
-                </section>
               </aside>
             </div>
           )}
           <footer className="session-footer">
+            <span title={session.sessionId}>问诊编号 {shortSessionId(session.sessionId)}</span>
             <span>
               {lastStream?.state === 'interrupted'
                 ? '录制已中断，已入队语句继续处理'

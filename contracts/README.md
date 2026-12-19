@@ -24,7 +24,7 @@ POST /api/sessions 返回 sessionId、pairToken 和 clinicianToken。配对令�
 2. 收到 recording.started 和 streamId 后才启动 MediaRecorder。
 3. 按顺序发送二进制 Blob。每个块属于同一条流，不能当作独立视频解码；单条消息上限 8 MiB。
 4. 结束时等待浏览器最后一次 dataavailable，再发送 recording.stop。
-5. 收到 recording.stopped 表示尾块与剩余模拟任务已经落地，随后服务端关闭该连接。
+5. 收到 recording.stopped 表示完整录制和对应任务已经落地，翻译可能尚未完成，随后服务端关闭该连接。
 
 一个患者连接只负责一条流；每个会话只允许一条活跃录制流。前端 bufferedAmount 超过 4 MiB 时中断录制并释放摄像头；重新录制使用新的连接和 streamId。断线时旧流标记 interrupted，已入队任务继续处理。
 
@@ -32,9 +32,9 @@ POST /api/sessions 返回 sessionId、pairToken 和 clinicianToken。配对令�
 
 ## 任务与复核
 
-任务状态：queued → recognizing → correcting → completed；识别故障变为 failed。校订失败时保留 rawText 作为 correctedText，添加 correction_failed 核对项。复核状态独立为 pending / confirmed / repeat_requested，仅 completed 片段可以提交复核。
+GET /api/health 的 pipeline 返回 mock 或 live，表示 API 配置，不保证模型在线。live 在关闭完整视频文件后以单个事务完成录制并创建唯一任务，中断或空录制不入队。live 走 queued → recognizing → completed，rawText 保存原始译文，correctedText 留空。mock 走 queued → recognizing → correcting → completed。识别故障变为 failed。校订失败时保留 rawText 作为 correctedText，添加 correction_failed 核对项。复核状态独立为 pending / confirmed / repeat_requested，仅 completed 片段可以提交复核。
 
-Worker 使用 MySQL 事务和 FOR UPDATE SKIP LOCKED 领取任务；部署约定为一个 API 进程和一个 Worker。Worker 持有数据库命名锁，重启后将上次中断的 recognizing/correcting 任务标为 failed，queued 任务继续处理。API 使用短连接事务读取变化，数据库 Session 不跨线程共享。
+Worker 使用 MySQL 事务和 FOR UPDATE SKIP LOCKED 领取任务；部署约定为一个 API 进程和一个 Worker。Worker 持有数据库命名锁，只领取 source 与进程模式一致的任务。重启时仅将本模式中断的 recognizing/correcting 任务标为 failed，其他模式的任务保留到下次切回。API 使用短连接事务读取变化，数据库 Session 不跨线程共享。
 
 ## D 的接入接口
 

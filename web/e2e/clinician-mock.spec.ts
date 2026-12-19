@@ -9,6 +9,13 @@ test('Mock 预览：风险摘要、回放切换与平板/窄屏布局', async ({
   const guide = page.getByRole('dialog', { name: '操作引导' });
   if (await guide.isVisible()) await guide.getByRole('button', { name: '跳过' }).click();
   await expect(page.getByRole('heading', { name: '风险速览' })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.locator('.review-actions')).toBeInViewport({ ratio: 1 });
+  const rows = page.locator('.clip-list .clip-row');
+  await expect(rows).toHaveCount(12);
+  expect(
+    await rows.evaluateAll((buttons) => buttons.every((b) => b.scrollHeight <= b.clientHeight + 1)),
+  ).toBe(true);
   const pendingMetric = page.locator('.triage-metric').first();
   await expect(pendingMetric).toContainText('待确认');
   await expect(pendingMetric).toContainText('6');
@@ -32,4 +39,28 @@ test('Mock 预览：风险摘要、回放切换与平板/窄屏布局', async ({
 
   await page.getByRole('button', { name: '退出回放', exact: true }).click();
   await expect(page.locator('.patient-bar')).toBeVisible();
+});
+
+test('急诊标记定位、独立备注草稿和只读回放切换', async ({ page }) => {
+  await page.goto('/clinician?mock=1');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '急诊核对', exact: true }).click();
+  await page.getByRole('button', { name: '不清楚', exact: true }).click();
+  await expect(page.getByText('药物过敏 · 不清楚')).toBeVisible();
+  const nav = page.getByRole('region', { name: '急诊重点核对' });
+  await nav
+    .getByRole('button', { name: /第 1 句/ })
+    .first()
+    .click();
+  const note = page.locator('#review-note');
+  await note.fill('本句尚待核实');
+  await page.locator('.clip-list button').nth(1).click();
+  await expect(note).not.toHaveValue('本句尚待核实');
+  await page.locator('.clip-list button').first().click();
+  await page.getByRole('button', { name: /看一遍完整流程/ }).click();
+  await expect(page.getByText(/当前为合成文字示例/)).toBeVisible();
+  await page.getByRole('button', { name: '退出回放' }).click();
+  await expect(note).toHaveValue('本句尚待核实');
+  await page.getByRole('button', { name: '撤销修改' }).click();
+  await expect(note).not.toHaveValue('本句尚待核实');
 });

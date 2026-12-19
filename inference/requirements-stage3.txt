@@ -1,0 +1,12 @@
+-r requirements.txt
+torch==2.6.0
+torchvision==0.21.0
+transformers==4.46.3
+sentencepiece==0.2.0
+protobuf>=4,<6
+numpy==1.26.4
+einops==0.8.1
+opencv-python-headless==4.11.0.86
+rtmlib==0.0.13
+onnxruntime-gpu==1.21.0
+tqdm>=4.65,<5

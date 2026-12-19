@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, HttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -10,16 +11,21 @@ ROOT = Path(__file__).resolve().parents[3]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
     database_url: str
-    pipeline_mode: str = "mock"
+    pipeline_mode: Literal["mock", "live"] = "mock"
+    inference_base_url: HttpUrl = HttpUrl("http://127.0.0.1:8010")
+    inference_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
     data_dir: Path = ROOT / "var"
     mock_segment_seconds: float = Field(default=3, gt=0)
     poll_seconds: float = Field(default=0.3, gt=0)
 
-    def check_pipeline(self):
-        if self.pipeline_mode != "mock":
-            raise ValueError(
-                "Only PIPELINE_MODE=mock is implemented; live recognition is not wired."
-            )
+    @field_validator("inference_base_url")
+    @classmethod
+    def local_tunnel(cls, url: HttpUrl) -> HttpUrl:
+        if url.host not in {"127.0.0.1", "localhost", "[::1]"} or any(
+            (url.username, url.password, url.query, url.fragment, url.path != "/")
+        ):
+            raise ValueError("Use a local SSH tunnel origin for video uploads")
+        return url
 
 
 class TestDatabaseSettings(BaseSettings):

@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inference/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inference Health */
+        get: operations["inference_health_api_inference_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions": {
         parameters: {
             query?: never;
@@ -83,6 +100,57 @@ export interface paths {
         get: operations["snapshot_api_sessions__session_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/clips/{clip_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry */
+        post: operations["retry_api_sessions__session_id__clips__clip_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/clips/{clip_id}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Video */
+        get: operations["video_api_sessions__session_id__clips__clip_id__video_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Context */
+        post: operations["save_context_api_sessions__session_id__context_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -136,8 +204,23 @@ export interface components {
             endMs: number;
             /** Error */
             error: string | null;
+            /**
+             * Inferencems
+             * @default null
+             */
+            inferenceMs: number | null;
+            /**
+             * Modelversion
+             * @default null
+             */
+            modelVersion: string | null;
             /** Rawtext */
             rawText: string;
+            /**
+             * Recordingavailable
+             * @default false
+             */
+            recordingAvailable: boolean;
             /** Reviewflags */
             reviewFlags: string[];
             /** Reviewnote */
@@ -184,16 +267,25 @@ export interface components {
         Health: {
             /**
              * Pipeline
-             * @default mock
-             * @constant
+             * @enum {string}
              */
-            pipeline: "mock";
+            pipeline: "mock" | "live";
             /**
              * Status
              * @default ok
              * @constant
              */
             status: "ok";
+        };
+        /** InferenceHealth */
+        InferenceHealth: {
+            /** Modelversion */
+            modelVersion?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "unavailable" | "mock";
         };
         /** JoinRequest */
         JoinRequest: {
@@ -250,6 +342,26 @@ export interface components {
              */
             type: "recording.stopped";
         };
+        /** RetryRequest */
+        RetryRequest: {
+            /** Version */
+            version: number;
+        };
+        /** ReviewContext */
+        ReviewContext: {
+            /**
+             * Allergystatus
+             * @enum {string}
+             */
+            allergyStatus: "unchecked" | "yes" | "no" | "unknown";
+            /**
+             * Scenario
+             * @enum {string}
+             */
+            scenario: "routine" | "emergency";
+            /** Version */
+            version: number;
+        };
         /** ReviewRequest */
         ReviewRequest: {
             /**
@@ -284,6 +396,8 @@ export interface components {
         SessionSnapshot: {
             /** Clips */
             clips: components["schemas"]["ClipView"][];
+            /** @default null */
+            context: components["schemas"]["ReviewContext"] | null;
             /** Paired */
             paired: boolean;
             /** Sessionid */
@@ -391,6 +505,26 @@ export interface operations {
             };
         };
     };
+    inference_health_api_inference_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InferenceHealth"];
+                };
+            };
+        };
+    };
     create_session_api_sessions_post: {
         parameters: {
             query?: never;
@@ -471,6 +605,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionSnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_api_sessions__session_id__clips__clip_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    video_api_sessions__session_id__clips__clip_id__video_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                    "video/webm": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_context_api_sessions__session_id__context_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewContext"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewContext"];
                 };
             };
             /** @description Validation Error */

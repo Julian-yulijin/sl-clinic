@@ -12,7 +12,7 @@ export const FLAG_LABELS: Record<string, string> = {
 };
 
 export function flagLabel(flag: string): string {
-  return FLAG_LABELS[flag] ?? flag;
+  return Object.hasOwn(FLAG_LABELS, flag) ? FLAG_LABELS[flag] : flag;
 }
 
 export type ReviewSummary = {
@@ -38,4 +38,10 @@ export function summarizeClips(clips: Clip[]): ReviewSummary {
     negation: clips.filter((clip) => clip.reviewFlags.includes('negation')).length,
     time: clips.filter((clip) => clip.reviewFlags.includes('time')).length,
   };
+}
+
+export function reviewText(clip: Clip) {
+  return clip.reviewFlags.includes('correction_failed')
+    ? clip.rawText
+    : clip.correctedText || clip.rawText;
 }
