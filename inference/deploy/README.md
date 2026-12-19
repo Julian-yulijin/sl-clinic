@@ -35,12 +35,14 @@ RTMLib 缓存使用解压后的 `yolox_tiny_8xb8-300e_humanart-6f3252f9.onnx` �
 ## 开发和停机
 
 ```powershell
+python inference/deploy/dev.py --build-only
 python inference/deploy/dev.py --dry-run
 python inference/deploy/dev.py --check
 python inference/deploy/dev.py
 python inference/deploy/dev.py --stop
 ```
 
+- build-only 独立构建并加载本地镜像 `sl-clinic-inference:dev`，不需要 ACR 配置，不推送或登录 GPU。首次构建仍需下载基础镜像和依赖。
 - dry-run 只显示目标。check 自动执行 auth 和 SSH，检查用户、Rootless Docker 及模型文件，不拉取镜像或启动模型。auth 的按键提示自动输入回车，返回 1 时可能是已有网络授权，继续由严格核对主机指纹的 SSH 判断。SSH 失败时不会执行远端操作。
 - 部署前校验权重摘要，拉取镜像后先在临时容器检查 CUDA。仅替换带项目标签的开发容器。切换期间会短暂停服。启动后轮询 /health，核对 GPU、就绪状态及权重版本。启动或健康检查失败时尝试恢复之前容器及运行状态，ACR 的 dev 标签不会回退。
 - stop 只停止本脚本管理的开发容器。开发容器不开机自启。旧版宿主机服务不在本脚本管理范围。SSH 意外断开时可在服务器运行 `docker ps -a` 检查残留的 -previous 容器，确认状态后再部署。

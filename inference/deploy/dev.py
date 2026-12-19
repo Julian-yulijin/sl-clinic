@@ -22,7 +22,7 @@ def repository(value):
     return value
 
 
-def publish(repo):
+def build(repo, *, local=False):
     with tempfile.TemporaryDirectory() as directory:
         metadata = Path(directory) / "result.json"
         subprocess.run(
@@ -32,7 +32,7 @@ def publish(repo):
                 "build",
                 "--platform",
                 "linux/amd64",
-                "--push",
+                "--load" if local else "--push",
                 "--tag",
                 repo + ":dev",
                 "--metadata-file",
@@ -41,6 +41,8 @@ def publish(repo):
             ],
             check=True,
         )
+        if local:
+            return None
         digest = json.loads(metadata.read_text(encoding="utf-8")).get(
             "containerimage.digest"
         )
@@ -122,12 +124,20 @@ def main(argv=None):
         default=os.environ.get("CLINIC_KNOWN_HOSTS", config.get("known_hosts")),
     )
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--build-only",
+        action="store_true",
+        help="Load a local :dev image without pushing or connecting to SSH",
+    )
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--stop", action="store_true")
     mode.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if args.gpu not in ("cdi", "gpus"):
         parser.error("gpu must be cdi or gpus")
+    if args.build_only:
+        build("sl-clinic-inference", local=True)
+        return
     if args.stop:
         remote(args, "stop")
         return
@@ -141,7 +151,7 @@ def main(argv=None):
     )
     if not args.dry_run:
         credentials(args)
-        remote(args, "deploy", publish(repo))
+        remote(args, "deploy", build(repo))
 
 
 if __name__ == "__main__":

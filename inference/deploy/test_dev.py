@@ -35,6 +35,16 @@ class DeployTests(unittest.TestCase):
         self.assertIn("StrictHostKeyChecking=yes", ssh.args[0])
 
     @patch("dev.subprocess.run")
+    def test_local_build_skips_registry_and_ssh(self, run):
+        dev.main(["--build-only"])
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertIn("sl-clinic-inference:dev", command)
+        self.assertIn("--load", command)
+        self.assertNotIn("--push", command)
+        self.assertEqual(command[-1], str(dev.HERE.parent))
+
+    @patch("dev.subprocess.run")
     def test_no_side_effects(self, run):
         dev.main(self.options + ["--dry-run"])
         for bad in (REPO + ":latest", "docker.io/team/clinic", REPO + ";id"):
