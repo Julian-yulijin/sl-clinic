@@ -32,7 +32,8 @@ def build(repo, *, local=False):
                 "build",
                 "--platform",
                 "linux/amd64",
-                "--load" if local else "--push",
+                # ACR Personal rejects the extra provenance manifest exported by Buildx.
+                *(["--load"] if local else ["--push", "--provenance=false"]),
                 "--tag",
                 repo + ":dev",
                 "--metadata-file",

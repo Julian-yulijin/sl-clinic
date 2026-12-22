@@ -21,6 +21,7 @@ class DeployTests(unittest.TestCase):
             if cmd[0] == "docker":
                 self.assertIn(REPO + ":dev", cmd)
                 self.assertIn("--push", cmd)
+                self.assertIn("--provenance=false", cmd)
                 path = Path(cmd[cmd.index("--metadata-file") + 1])
                 path.write_text(json.dumps({"containerimage.digest": DIGEST}))
             return subprocess.CompletedProcess(cmd, 0)

@@ -1,6 +1,6 @@
 # 本地一键部署推理开发版
 
-在仓库根目录运行 `python inference/deploy/dev.py`。本地 Buildx 构建当前工作区的 Linux amd64 镜像并推送到阿里云 ACR 的 `:dev`。脚本读取本次推送的 SHA-256 摘要，执行团队 auth，再用一次 SSH 登录，由服务器按摘要拉取。无需 Actions 或服务器访问 Docker Hub。
+在仓库根目录运行 `python inference/deploy/dev.py`。本地 Buildx 构建当前工作区的 Linux amd64 镜像并推送到阿里云 ACR 的 `:dev`。脚本读取本次推送的 SHA-256 摘要，执行团队 auth，再用一次 SSH 登录，由服务器按摘要拉取。无需 Actions 或服务器访问 Docker Hub。推送时禁用 Buildx 的额外构建证明清单，以兼容 ACR 个人版。
 
 开发容器名为 `sl-clinic-inference-dev`，仅发布到 GPU 服务器的 `127.0.0.1:18012`，容器内监听 8010。原有 8010 隧道和业务后端保持原样。仅供开发测试，禁止传入真实患者数据。
 
